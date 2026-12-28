@@ -4553,7 +4553,7 @@ dependencies = [
 
 [[package]]
 name = "technogenesis"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bevy",
  "js-sys",
@@ -4568,7 +4568,7 @@ dependencies = [
 
 [[package]]
 name = "technogenesis-android"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bevy",
  "technogenesis",
@@ -4576,7 +4576,7 @@ dependencies = [
 
 [[package]]
 name = "technogenesis-headless"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "technogenesis-sim",
  "tokio",
@@ -4584,7 +4584,7 @@ dependencies = [
 
 [[package]]
 name = "technogenesis-sim"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam",
 ]
