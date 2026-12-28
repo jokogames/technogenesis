@@ -96,5 +96,5 @@ are tested. Touching pairs are pushed apart and turned away from each other.
 
 ## Headless
 
-`adn-headless` runs several labs on Tokio's blocking pool (one per seed), reporting through a
+`technogenesis-headless` runs several labs on Tokio's blocking pool (one per seed), reporting through a
 channel; Ctrl+C stops them and still prints the summary. Tokio is not in the web build.

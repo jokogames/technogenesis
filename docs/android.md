@@ -1,10 +1,10 @@
 # Android
 
-The APK is a GameActivity (`android/app`, Java) that loads `libadn_android.so`, built from the
-`android` crate: `android_main` starts the same lab as the desktop program (`adn::run`).
+The APK is a GameActivity (`android/app`, Java) that loads `libtechnogenesis_android.so`, built from the
+`android` crate: `android_main` starts the same lab as the desktop program (`technogenesis::run`).
 
 `android/build.sh` builds it: `cargo ndk` for arm64-v8a (Android 8.0, API 26, and later) with the
-`android` profile, then Gradle's `assembleRelease`, writing `target/android/adn-android.apk`. It
+`android` profile, then Gradle's `assembleRelease`, writing `target/android/technogenesis-android.apk`. It
 needs the `aarch64-linux-android` target, `cargo-ndk`, an Android SDK with an NDK, Java 17 and
 Gradle 8.14. The CI's Build Android job does all of it.
 

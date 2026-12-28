@@ -1,11 +1,11 @@
 #!/bin/sh
-# Installs a new build of adn on a machine setup.sh has prepared. Runs as root, from the
+# Installs a new build of technogenesis on a machine setup.sh has prepared. Runs as root, from the
 # directory the archive was unpacked into. It replaces the site directory (the landing page and
 # the lab at /play) and nothing else: built beside the old one and swapped in, so nobody loading
 # the page meanwhile gets half a module.
 set -eu
 
-NAME=adn
+NAME=technogenesis
 WEB_DIR=/var/www/html/$NAME
 
 [ -d "$WEB_DIR" ] || { echo "error: there is no $WEB_DIR: run setup.sh first" >&2; exit 1; }

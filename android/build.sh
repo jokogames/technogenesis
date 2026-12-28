@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Android app (docs/android.md): the lab's native library for 64-bit ARM phones with
-# cargo-ndk, then the APK with Gradle. Writes target/android/adn-android.apk.
+# cargo-ndk, then the APK with Gradle. Writes target/android/technogenesis-android.apk.
 #
 # Needs: the aarch64-linux-android Rust target, cargo-ndk, an Android SDK in $ANDROID_HOME with
 # the NDK (found in $ANDROID_NDK_HOME, else the newest under $ANDROID_HOME/ndk), Java 17 or later
@@ -15,10 +15,10 @@ if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
 fi
 
 cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs \
-    build --locked --profile android -p adn-android
+    build --locked --profile android -p technogenesis-android
 
 (cd android && gradle --no-daemon :app:assembleRelease)
 
 mkdir -p target/android
-cp android/app/build/outputs/apk/release/app-release.apk target/android/adn-android.apk
-ls -l target/android/adn-android.apk
+cp android/app/build/outputs/apk/release/app-release.apk target/android/technogenesis-android.apk
+ls -l target/android/technogenesis-android.apk

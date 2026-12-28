@@ -1,4 +1,4 @@
-# ADN: builds and runs it, in release unless told otherwise. Linux and macOS: run.sh.
+# Technogenesis: builds and runs it, in release unless told otherwise. Linux and macOS: run.sh.
 #
 #   ./run.ps1                                                 build, then open the lab
 #   ./run.ps1 -Headless --labs 4 --seconds 3600 --every 300   four labs without a window
@@ -16,7 +16,7 @@
 #   -SkipBuild     use what is already built
 #   -Web           the browser version, served on http://localhost:8000/
 #   -NoOpen        with -Web: do not open the browser
-#   -Headless      the program without a window (adn-headless); the rest of the line goes to it
+#   -Headless      the program without a window (technogenesis-headless); the rest of the line goes to it
 #   -GameHelp      the options of the program itself
 #   -Jobs N        build and test with N jobs at most, to spare the machine
 #   -Help          this text
@@ -109,7 +109,7 @@ function Wait-Listening($process, $port, $what) {
 
 $profileDir = if ($release) { 'release' } else { 'debug' }
 $releaseArg = @(if ($release) { '--release' })
-$exe = "target/$profileDir/adn.exe"
+$exe = "target/$profileDir/technogenesis.exe"
 
 $oldJobs = $env:CARGO_BUILD_JOBS
 $oldThreads = $env:RUST_TEST_THREADS
@@ -144,15 +144,15 @@ try {
             if ($installed -ne $version) {
                 throw "wasm-bindgen $version is needed: cargo install wasm-bindgen-cli --version $version --locked"
             }
-            Invoke-Cargo build --profile $webProfile --target wasm32-unknown-unknown -p adn --bin adn
+            Invoke-Cargo build --profile $webProfile --target wasm32-unknown-unknown -p technogenesis --bin technogenesis
             if (Test-Path $site) { Remove-Item -Recurse -Force $site }
             New-Item -ItemType Directory $site | Out-Null
             Copy-Item -Recurse 'web/*' $site
             # The site's shared script only exists on jokogames.com.
             $page = [IO.File]::ReadAllText("$site/index.html").Replace('"/shared/', '"https://jokogames.com/shared/')
             [IO.File]::WriteAllText("$site/index.html", $page)
-            wasm-bindgen --target web --no-typescript --out-dir $site --out-name adn `
-                "target/wasm32-unknown-unknown/$webDir/adn.wasm"
+            wasm-bindgen --target web --no-typescript --out-dir $site --out-name technogenesis `
+                "target/wasm32-unknown-unknown/$webDir/technogenesis.wasm"
             if ($LASTEXITCODE -ne 0) { throw 'wasm-bindgen failed' }
         }
         if ($buildOnly) { return }
@@ -171,9 +171,9 @@ try {
         return
     }
 
-    if ($headless) { $exe = "target/$profileDir/adn-headless.exe" }
+    if ($headless) { $exe = "target/$profileDir/technogenesis-headless.exe" }
     if (-not $skipBuild) {
-        if ($headless) { Invoke-Cargo build @releaseArg -p adn-headless } else { Invoke-Cargo build @releaseArg -p adn --bin adn }
+        if ($headless) { Invoke-Cargo build @releaseArg -p technogenesis-headless } else { Invoke-Cargo build @releaseArg -p technogenesis --bin technogenesis }
     }
     if ($buildOnly) { return }
 

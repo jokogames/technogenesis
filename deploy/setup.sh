@@ -1,17 +1,17 @@
 #!/bin/sh
-# Sets the machine up for adn, once: run as root by the CI workflow's Deploy job (or
+# Sets the machine up for technogenesis, once: run as root by the CI workflow's Deploy job (or
 # deploy/deploy.sh) just before install.sh, from the unpacked archive. Once the machine is set up
 # it says so and does nothing.
 #
 # The game is static files only (no game server yet): this makes the web directory and
-# /etc/apache2/adn.conf, which serves it at /adn/, and includes that file in
+# /etc/apache2/technogenesis.conf, which serves it at /technogenesis/, and includes that file in
 # the TLS virtual host before the other sites' own proxies, whose `ProxyPass /` would otherwise
-# take /adn. The Apache step is checked with `apache2ctl configtest` and put back as it
+# take /technogenesis. The Apache step is checked with `apache2ctl configtest` and put back as it
 # was if it fails, since it is the one step that could take the other sites of the machine down.
 # It touches nothing else: not TLS, not the other sites, not the system's packages.
 set -eu
 
-NAME=adn
+NAME=technogenesis
 WEB_DIR=/var/www/html/$NAME
 CONF=/etc/apache2/$NAME.conf
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -35,6 +35,9 @@ say "the Apache configuration"
 cat > "$CONF" <<CONF
 # $NAME: static pages at /$NAME/ (deploy/setup.sh). Included from the :443 virtual host before
 # the other sites' own proxies.
+ProxyPass /adn !
+# The game was called ADN until v0.3.0: its old addresses lead here.
+RedirectMatch 301 ^/adn(/.*)?\$ /$NAME\$1
 ProxyPass /$NAME !
 Alias /$NAME $WEB_DIR
 <Directory "$WEB_DIR">
@@ -55,7 +58,7 @@ CONF
 if ! grep -qF "Include $CONF" "$VHOST"; then
     cp -p "$VHOST" "$VHOST.before-$NAME.$STAMP"
     # Before the first other game's Include or the first ProxyPass, whichever comes first, so the
-    # site's own `ProxyPass /` never sees /adn; else just before the virtual host ends.
+    # site's own `ProxyPass /` never sees /technogenesis; else just before the virtual host ends.
     line=$(grep -nE '^[[:space:]]*(Include /etc/apache2/[^ ]+\.conf|ProxyPass)' "$VHOST" | head -1 | cut -d: -f1)
     [ -n "$line" ] || line=$(grep -n '</VirtualHost>' "$VHOST" | head -1 | cut -d: -f1)
     [ -n "$line" ] || die "cannot tell where to include $CONF in $VHOST"

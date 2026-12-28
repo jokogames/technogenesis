@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-NAME=adn
+NAME=technogenesis
 server=
 key="$HOME/.ssh/id_ed25519"
 skip_build=false

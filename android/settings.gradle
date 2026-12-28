@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "adn"
+rootProject.name = "technogenesis"
 include ":app"

@@ -10,8 +10,8 @@ license = "Unlicense"
 publish = false
 
 [workspace.dependencies]
-adn-sim = { path = "sim" }
-adn = { path = "app" }
+technogenesis-sim = { path = "sim" }
+technogenesis = { path = "app" }
 # The version Bevy 0.19 uses, so the simulation's `Vec2` is Bevy's own.
 glam = { version = "0.32.1", default-features = false, features = ["std"] }
 tokio = "1.54.1"

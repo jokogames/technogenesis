@@ -5,8 +5,8 @@
 
 use crate::lab::{Lab, LabEvent};
 use crate::zoom::Zoom;
-use adn_sim::water::ATOM_LIFETIME;
-use adn_sim::{ATOMS_PER_INSTRUCTION, Atom, Event, Fate, LifeForm, Ray};
+use technogenesis_sim::water::ATOM_LIFETIME;
+use technogenesis_sim::{ATOMS_PER_INSTRUCTION, Atom, Event, Fate, LifeForm, Ray};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gizmos::config::{DefaultGizmoConfigGroup, GizmoConfigStore, GizmoLineJoint};

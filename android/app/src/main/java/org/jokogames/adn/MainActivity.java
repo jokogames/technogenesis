@@ -16,7 +16,7 @@ import com.google.androidgamesdk.GameActivity;
  */
 public class MainActivity extends GameActivity {
     static {
-        System.loadLibrary("adn_android");
+        System.loadLibrary("technogenesis_android");
     }
 
     @Override

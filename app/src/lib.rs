@@ -1,8 +1,8 @@
-//! adn: a lab, somewhere between a tool and a game, where life forms with a DNA of their own drift
+//! Technogenesis: a lab, somewhere between a tool and a game, where life forms with a DNA of their own drift
 //! in a square of water. Nobody steers them: one only changes the lab's settings and how fast time
 //! goes, and watches them touch, fuse into children, and wear and mutate under random rays.
 //!
-//! The simulation is `adn-sim`; this crate shows it (meshes built every frame, gizmos, bloom) and
+//! The simulation is `technogenesis-sim`; this crate shows it (meshes built every frame, gizmos, bloom) and
 //! holds the panels.
 
 // Bevy systems take queries whose types clippy finds complex; that is how Bevy is written.
@@ -34,7 +34,7 @@ pub fn run() {
     app.insert_resource(ClearColor(OUTSIDE))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "ADN".into(),
+                title: "Technogenesis".into(),
                 resolution: WindowResolution::new(1280, 760),
                 canvas: Some("#lab".into()),
                 fit_canvas_to_parent: true,

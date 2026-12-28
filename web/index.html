@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>ADN · le labo</title>
+  <title>Technogenesis · le labo</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <style>
     html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: #020406; }
@@ -24,9 +24,9 @@
 </head>
 <body>
   <canvas id="lab"></canvas>
-  <div id="loading">ADN<span><span lang="en">Preparing the lab...</span><span lang="fr">Préparation du labo...</span></span></div>
+  <div id="loading">Technogenesis<span><span lang="en">Preparing the lab...</span><span lang="fr">Préparation du labo...</span></span></div>
   <script type="module">
-    import init from "./adn.js";
+    import init from "./technogenesis.js";
     document.addEventListener("contextmenu", (e) => e.preventDefault());
     const loading = document.getElementById("loading");
     // Bevy sizes the canvas once it draws: that is when the lab is up.

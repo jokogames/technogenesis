@@ -1,6 +1,6 @@
 //! The command line: how many labs, for how long, and any of the lab's settings by name.
 
-use adn_sim::{Knob, Params};
+use technogenesis_sim::{Knob, Params};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +44,7 @@ impl std::error::Error for ArgError {}
 
 pub fn usage() -> String {
     let mut text = String::from(
-        "usage: adn-headless [options]\n\n\
+        "usage: technogenesis-headless [options]\n\n\
          \x20 --labs <n>        labs run at once, seeds following each other (4)\n\
          \x20 --seconds <s>     lab time each runs for (600)\n\
          \x20 --every <s>       lab time between reports (60)\n\

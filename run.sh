@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADN: builds and runs it, in release unless told otherwise. Windows: run.ps1.
+# Technogenesis: builds and runs it, in release unless told otherwise. Windows: run.ps1.
 #
 #   ./run.sh                                                  build, then open the lab
 #   ./run.sh --headless --labs 4 --seconds 3600 --every 300   four labs without a window
@@ -17,7 +17,7 @@
 #   --skip-build    use what is already built
 #   --web           the browser version, served on http://localhost:8000/
 #   --no-open       with --web: do not open the browser
-#   --headless      the program without a window (adn-headless); the rest of the line goes to it
+#   --headless      the program without a window (technogenesis-headless); the rest of the line goes to it
 #   --game-help     the options of the program itself
 #   --jobs N        build and test with N jobs at most, to spare the machine
 #   --help          this text
@@ -90,7 +90,7 @@ wait_listening() { # pid, port, what
 profile=debug
 release_arg=()
 if $release; then profile=release; release_arg=(--release); fi
-exe=target/$profile/adn
+exe=target/$profile/technogenesis
 
 if $check || $test; then
     if $check; then
@@ -115,14 +115,14 @@ if $web; then
         installed=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
         [[ "$installed" == "$version" ]] ||
             die "wasm-bindgen $version is needed: cargo install wasm-bindgen-cli --version $version --locked"
-        run_cargo build --profile "$web_profile" --target wasm32-unknown-unknown -p adn --bin adn
+        run_cargo build --profile "$web_profile" --target wasm32-unknown-unknown -p technogenesis --bin technogenesis
         rm -rf "$site"
         mkdir -p "$site"
         cp -r web/. "$site/"
         # The site's shared script only exists on jokogames.com.
         sed 's|"/shared/|"https://jokogames.com/shared/|g' web/index.html >"$site/index.html"
-        wasm-bindgen --target web --no-typescript --out-dir "$site" --out-name adn \
-            "target/wasm32-unknown-unknown/$web_dir/adn.wasm"
+        wasm-bindgen --target web --no-typescript --out-dir "$site" --out-name technogenesis \
+            "target/wasm32-unknown-unknown/$web_dir/technogenesis.wasm"
     fi
     if $build_only; then exit 0; fi
     [[ -f "$site/index.html" ]] || die "$site is missing: run without --skip-build"
@@ -144,12 +144,12 @@ if $web; then
     exit 0
 fi
 
-if $headless; then exe=target/$profile/adn-headless; fi
+if $headless; then exe=target/$profile/technogenesis-headless; fi
 if ! $skip_build; then
     if $headless; then
-        run_cargo build ${release_arg[@]+"${release_arg[@]}"} -p adn-headless
+        run_cargo build ${release_arg[@]+"${release_arg[@]}"} -p technogenesis-headless
     else
-        run_cargo build ${release_arg[@]+"${release_arg[@]}"} -p adn --bin adn
+        run_cargo build ${release_arg[@]+"${release_arg[@]}"} -p technogenesis --bin technogenesis
     fi
 fi
 if $build_only; then exit 0; fi

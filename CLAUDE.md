@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-adn: a lab between a tool and a game where life forms whose DNA is a line of
+Technogenesis: a lab between a tool and a game where life forms whose DNA is a line of
 instructions (their behavior) drift, fuse and mutate under random rays (Rust, Bevy 0.19, Tokio for
 the headless runner). Nobody ever steers a life form: only the lab's settings and the speed of
 time change. README.md (in French, like the user)

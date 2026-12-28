@@ -1,14 +1,14 @@
 //! Runs labs without a window, several at once and as fast as the machine goes, and prints how
 //! they evolve: a way to try settings over hours of lab time in a few seconds.
 //!
-//!   adn-headless --labs 4 --seconds 3600 --every 300 --ray-rate 2 --ray-strength 120
+//!   technogenesis-headless --labs 4 --seconds 3600 --every 300 --ray-rate 2 --ray-strength 120
 //!
 //! Each lab runs on Tokio's blocking pool, with the seeds that follow `--seed`; Ctrl+C stops them
 //! all where they are and still prints the summary.
 
 mod args;
 
-use adn_sim::{Census, INSTRUCTION_COUNT, Instruction, Params, Totals, World};
+use technogenesis_sim::{Census, INSTRUCTION_COUNT, Instruction, Params, Totals, World};
 use args::Options;
 use std::process::ExitCode;
 use std::sync::Arc;

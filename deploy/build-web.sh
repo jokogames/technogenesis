@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-NAME=adn
+NAME=technogenesis
 profile=web
 [[ "${1:-}" == "--dev" ]] && profile=dev
 
@@ -19,7 +19,7 @@ have wasm-bindgen || { echo "wasm-bindgen is missing: cargo install wasm-bindgen
 installed=$(wasm-bindgen --version | awk '{print $NF}')
 [[ "$installed" == "$bindgen" ]] || { echo "wasm-bindgen $installed does not match $bindgen in Cargo.lock" >&2; exit 1; }
 
-cargo build --locked --profile "$profile" --target wasm32-unknown-unknown -p adn --bin "$NAME"
+cargo build --locked --profile "$profile" --target wasm32-unknown-unknown -p technogenesis --bin "$NAME"
 out_dir=$profile; [[ "$profile" == dev ]] && out_dir=debug
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)

@@ -1,5 +1,5 @@
 [package]
-name = "adn-sim"
+name = "technogenesis-sim"
 description = "The lab's simulation: DNA, life forms, fusion and rays, without any rendering."
 version.workspace = true
 edition.workspace = true

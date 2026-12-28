@@ -1,5 +1,5 @@
 [package]
-name = "adn-android"
+name = "technogenesis-android"
 description = "The Android app's native library: the lab, started by the app's GameActivity."
 version.workspace = true
 edition.workspace = true
@@ -11,5 +11,5 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
-adn.workspace = true
+technogenesis.workspace = true
 bevy = { version = "0.19.1", default-features = false, features = ["android-game-activity"] }

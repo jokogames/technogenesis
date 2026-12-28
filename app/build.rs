@@ -8,8 +8,8 @@ fn main() {
     }
     winresource::WindowsResource::new()
         .set_icon("../logo/icon.ico")
-        .set("ProductName", "ADN")
-        .set("FileDescription", "ADN")
+        .set("ProductName", "Technogenesis")
+        .set("FileDescription", "Technogenesis")
         .set("CompanyName", "Joko Games")
         .compile()
         .expect("compiles the program's icon (needs the Windows SDK's rc.exe)");

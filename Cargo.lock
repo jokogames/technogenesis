@@ -95,44 +95,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "adn"
-version = "0.3.0"
-dependencies = [
- "adn-sim",
- "bevy",
- "js-sys",
- "sys-locale",
- "velopack",
- "wasm-bindgen",
- "web-sys",
- "winit",
- "winresource",
-]
-
-[[package]]
-name = "adn-android"
-version = "0.3.0"
-dependencies = [
- "adn",
- "bevy",
-]
-
-[[package]]
-name = "adn-headless"
-version = "0.3.0"
-dependencies = [
- "adn-sim",
- "tokio",
-]
-
-[[package]]
-name = "adn-sim"
-version = "0.3.0"
-dependencies = [
- "glam",
-]
-
-[[package]]
 name = "ahash"
 version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4587,6 +4549,44 @@ dependencies = [
  "grid",
  "serde",
  "slotmap",
+]
+
+[[package]]
+name = "technogenesis"
+version = "0.3.0"
+dependencies = [
+ "bevy",
+ "js-sys",
+ "sys-locale",
+ "technogenesis-sim",
+ "velopack",
+ "wasm-bindgen",
+ "web-sys",
+ "winit",
+ "winresource",
+]
+
+[[package]]
+name = "technogenesis-android"
+version = "0.3.0"
+dependencies = [
+ "bevy",
+ "technogenesis",
+]
+
+[[package]]
+name = "technogenesis-headless"
+version = "0.3.0"
+dependencies = [
+ "technogenesis-sim",
+ "tokio",
+]
+
+[[package]]
+name = "technogenesis-sim"
+version = "0.3.0"
+dependencies = [
+ "glam",
 ]
 
 [[package]]

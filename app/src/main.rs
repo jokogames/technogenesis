@@ -11,5 +11,5 @@ fn main() {
         update::on_launch();
         update::look_in_background();
     }
-    adn::run();
+    technogenesis::run();
 }

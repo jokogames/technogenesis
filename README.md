@@ -1,11 +1,11 @@
-# adn
+# Technogenesis
 
 Un labo, entre l'outil et le jeu, où l'on observe des formes de vie évoluer. On ne dirige jamais
 une forme de vie : on change les réglages du labo et la vitesse du temps, et on regarde.
 
-En ligne : `https://jokogames.com/adn/`, le labo dans le navigateur sur `/adn/play/`.
+En ligne : `https://jokogames.com/technogenesis/`, le labo dans le navigateur sur `/technogenesis/play/`.
 Téléchargements (Windows, Linux, macOS, Android) sur la
-[dernière release](https://github.com/jokogames/adn/releases/latest).
+[dernière release](https://github.com/jokogames/technogenesis/releases/latest).
 
 ## Ce qu'il y a dedans
 
@@ -56,7 +56,7 @@ change le labo à tout moment (la population de départ vaut pour le prochain la
 Sous Linux et macOS : `./run.sh`, `./run.sh --web`... C'est la version release, sauf avec `-Debug` ;
 `-Help` liste les options.
 
-`adn-headless` fait tourner plusieurs labos à la fois, sans fenêtre et aussi vite que la machine
+`technogenesis-headless` fait tourner plusieurs labos à la fois, sans fenêtre et aussi vite que la machine
 le permet (Tokio), et affiche leur évolution : pratique pour essayer des réglages sur des heures
 de temps du labo. `./run.ps1 -Headless -GameHelp` liste tous les réglages.
 
