@@ -9,6 +9,7 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use std::io::Write;
 use std::path::PathBuf;
+use technogenesis_sim::{Current, Shape};
 
 #[derive(Resource)]
 struct Folder(PathBuf);
@@ -41,11 +42,13 @@ fn script(
         }
         60 => shoot(&mut commands, &folder.0, "1-lab"),
         70 => {
-            // One with a hole to show, if there is one.
-            let lives = || lab.world.lives().iter().filter(|l| l.is_alive());
-            lab.selected = lives()
-                .find(|l| l.dna.holes() > 0)
-                .or_else(|| lives().next())
+            // The one where the most goes on.
+            lab.selected = (lab.world.lives().iter())
+                .filter(|l| l.is_alive())
+                .max_by_key(|l| {
+                    let links: usize = l.cell.chains.iter().map(|c| c.atoms.len()).sum();
+                    links + l.cell.grains.len() + 12 * l.cell.messengers.len()
+                })
                 .map(|l| l.id);
             crate::zoom::toggle(&lab, &mut zoom);
             zoom.look(5.0);
@@ -56,7 +59,15 @@ fn script(
             crate::zoom::toggle(&lab, &mut zoom);
         }
         320 => shoot(&mut commands, &folder.0, "3-strand"),
-        360 => {
+        340 => {
+            zoom.go_back();
+            lab.params.shape = Shape::Pools;
+            lab.params.current = Current::Whirl;
+            lab.apply_params();
+            lab.world.run_for(20.0);
+        }
+        420 => shoot(&mut commands, &folder.0, "4-pools"),
+        460 => {
             exit.write(AppExit::Success);
         }
         _ => {}

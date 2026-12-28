@@ -1,24 +1,34 @@
 //! What the lab lets one change: everything but the life forms themselves.
 
+use crate::basin::{Basin, Current, Shape};
+
 /// The lab's settings. Changed at any moment, they apply from the next step, except the initial
-/// population, which applies to the next new lab.
+/// population and atoms, which apply to the next new lab.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     pub seed: u64,
     /// Life forms a new lab starts with.
     pub initial_population: u32,
-    /// The side of the square, in lab units.
+    /// The width of the water, in lab units.
     pub arena: f32,
+    pub shape: Shape,
+    /// Out on one side, in on the other, where the shape allows it.
+    pub endless: bool,
+    pub current: Current,
+    /// Seconds of a day and a night; 0 for no day at all.
+    pub day: f32,
+    /// Loose atoms in the water when a lab opens. None is ever added after.
+    pub atoms: u32,
     /// No fusion makes a child beyond this many life forms.
     pub max_population: u32,
     /// Chance for each atom to be miscopied when two strands fuse.
     pub copy_error: f32,
     /// Multiplies every life form's rest between fusions.
     pub fusion_rest: f32,
-    /// Multiplies every life form's swimming speed.
+    /// Multiplies how hard every chain pushes.
     pub drift: f32,
-    /// Multiplies every life form's lifespan.
-    pub lifespan: f32,
+    /// Multiplies how fast everything wears out by itself: membranes and chains.
+    pub wear: f32,
     /// Multiplies the warmth of the warm spots: strands are read faster there, and lose atoms.
     pub warmth: f32,
     /// Rays per second, on average.
@@ -39,13 +49,18 @@ impl Default for Params {
             seed: 1,
             initial_population: 100,
             arena: 900.0,
+            shape: Shape::Square,
+            endless: false,
+            current: Current::Calm,
+            day: 120.0,
+            atoms: 3_000,
             max_population: 300,
             copy_error: 0.01,
             fusion_rest: 1.0,
             drift: 1.0,
-            lifespan: 1.0,
+            wear: 1.0,
             warmth: 1.0,
-            ray_rate: 0.4,
+            ray_rate: 0.2,
             ray_width: 36.0,
             ray_strength: 45.0,
             ray_mutagen: 1.5,
@@ -54,16 +69,41 @@ impl Default for Params {
     }
 }
 
+impl Params {
+    pub fn basin(&self) -> Basin {
+        Basin {
+            shape: self.shape,
+            endless: self.endless,
+            current: self.current,
+            half: self.arena * 0.5,
+        }
+    }
+
+    /// How light the day is at a moment, from 0 (night) to 1; no day, no light but the rays.
+    pub fn daylight(&self, time: f64) -> f32 {
+        if self.day <= 0.0 {
+            return 0.0;
+        }
+        let turn = (time / f64::from(self.day)).fract() as f32 * std::f32::consts::TAU;
+        turn.sin().max(0.0)
+    }
+}
+
 /// One setting of the lab, as the panel shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Knob {
     Arena,
+    Shape,
+    Endless,
+    Current,
+    Day,
+    Atoms,
     InitialPopulation,
     MaxPopulation,
     CopyError,
     FusionRest,
     Drift,
-    Lifespan,
+    Wear,
     Warmth,
     RayRate,
     RayWidth,
@@ -73,14 +113,19 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 13] = [
+    pub const ALL: [Knob; 18] = [
         Knob::Arena,
+        Knob::Shape,
+        Knob::Endless,
+        Knob::Current,
+        Knob::Day,
+        Knob::Atoms,
         Knob::InitialPopulation,
         Knob::MaxPopulation,
         Knob::CopyError,
         Knob::FusionRest,
         Knob::Drift,
-        Knob::Lifespan,
+        Knob::Wear,
         Knob::Warmth,
         Knob::RayRate,
         Knob::RayWidth,
@@ -92,12 +137,17 @@ impl Knob {
     pub fn label(self) -> &'static str {
         match self {
             Knob::Arena => "Taille du milieu",
+            Knob::Shape => "Forme du milieu",
+            Knob::Endless => "Bords",
+            Knob::Current => "Courant",
+            Knob::Day => "Durée du jour",
+            Knob::Atoms => "Atomes dans l'eau",
             Knob::InitialPopulation => "Population de départ",
             Knob::MaxPopulation => "Population max",
             Knob::CopyError => "Erreurs de copie",
             Knob::FusionRest => "Repos entre fusions",
-            Knob::Drift => "Vitesse de nage",
-            Knob::Lifespan => "Durée de vie",
+            Knob::Drift => "Force des chaînes",
+            Knob::Wear => "Usure",
             Knob::Warmth => "Chaleur de l'eau",
             Knob::RayRate => "Rayons par seconde",
             Knob::RayWidth => "Largeur des rayons",
@@ -111,12 +161,17 @@ impl Knob {
     pub fn label_en(self) -> &'static str {
         match self {
             Knob::Arena => "Size of the water",
+            Knob::Shape => "Shape of the water",
+            Knob::Endless => "Edges",
+            Knob::Current => "Current",
+            Knob::Day => "Length of a day",
+            Knob::Atoms => "Atoms in the water",
             Knob::InitialPopulation => "Starting population",
             Knob::MaxPopulation => "Max population",
             Knob::CopyError => "Copy errors",
             Knob::FusionRest => "Rest between fusions",
-            Knob::Drift => "Swimming speed",
-            Knob::Lifespan => "Lifespan",
+            Knob::Drift => "Chain strength",
+            Knob::Wear => "Wear",
             Knob::Warmth => "Water warmth",
             Knob::RayRate => "Rays per second",
             Knob::RayWidth => "Ray width",
@@ -130,12 +185,17 @@ impl Knob {
     pub fn range(self) -> (f32, f32, f32) {
         match self {
             Knob::Arena => (300.0, 3000.0, 100.0),
+            Knob::Shape => (0.0, Shape::ALL.len() as f32 - 1.0, 1.0),
+            Knob::Endless => (0.0, 1.0, 1.0),
+            Knob::Current => (0.0, Current::ALL.len() as f32 - 1.0, 1.0),
+            Knob::Day => (0.0, 600.0, 30.0),
+            Knob::Atoms => (0.0, 12_000.0, 500.0),
             Knob::InitialPopulation => (2.0, 400.0, 10.0),
             Knob::MaxPopulation => (10.0, 800.0, 25.0),
             Knob::CopyError => (0.0, 0.2, 0.005),
             Knob::FusionRest => (0.1, 5.0, 0.1),
             Knob::Drift => (0.0, 4.0, 0.1),
-            Knob::Lifespan => (0.2, 5.0, 0.1),
+            Knob::Wear => (0.2, 5.0, 0.1),
             Knob::Warmth => (0.0, 4.0, 0.1),
             Knob::RayRate => (0.0, 10.0, 0.1),
             Knob::RayWidth => (4.0, 300.0, 4.0),
@@ -147,18 +207,23 @@ impl Knob {
 
     /// Whether the setting only applies to the next new lab.
     pub fn on_next_lab(self) -> bool {
-        self == Knob::InitialPopulation
+        matches!(self, Knob::InitialPopulation | Knob::Atoms)
     }
 
     pub fn get(self, params: &Params) -> f32 {
         match self {
             Knob::Arena => params.arena,
+            Knob::Shape => params.shape as usize as f32,
+            Knob::Endless => f32::from(u8::from(params.endless)),
+            Knob::Current => params.current as usize as f32,
+            Knob::Day => params.day,
+            Knob::Atoms => params.atoms as f32,
             Knob::InitialPopulation => params.initial_population as f32,
             Knob::MaxPopulation => params.max_population as f32,
             Knob::CopyError => params.copy_error,
             Knob::FusionRest => params.fusion_rest,
             Knob::Drift => params.drift,
-            Knob::Lifespan => params.lifespan,
+            Knob::Wear => params.wear,
             Knob::Warmth => params.warmth,
             Knob::RayRate => params.ray_rate,
             Knob::RayWidth => params.ray_width,
@@ -174,12 +239,17 @@ impl Knob {
         let value = value.clamp(low, high);
         match self {
             Knob::Arena => params.arena = value,
+            Knob::Shape => params.shape = Shape::ALL[value.round() as usize],
+            Knob::Endless => params.endless = value >= 0.5,
+            Knob::Current => params.current = Current::ALL[value.round() as usize],
+            Knob::Day => params.day = value,
+            Knob::Atoms => params.atoms = value.round() as u32,
             Knob::InitialPopulation => params.initial_population = value.round() as u32,
             Knob::MaxPopulation => params.max_population = value.round() as u32,
             Knob::CopyError => params.copy_error = value,
             Knob::FusionRest => params.fusion_rest = value,
             Knob::Drift => params.drift = value,
-            Knob::Lifespan => params.lifespan = value,
+            Knob::Wear => params.wear = value,
             Knob::Warmth => params.warmth = value,
             Knob::RayRate => params.ray_rate = value,
             Knob::RayWidth => params.ray_width = value,
@@ -196,9 +266,24 @@ impl Knob {
         self.set(params, value);
     }
 
-    pub fn format(self, value: f32) -> String {
+    /// The value as the panel shows it.
+    pub fn format(self, value: f32, french: bool) -> String {
+        let pick = |en: &str, fr: &str| if french { fr } else { en }.to_string();
         match self {
-            Knob::Arena
+            Knob::Shape => {
+                let shape = Shape::ALL[value as usize];
+                pick(shape.label_en(), shape.label())
+            }
+            Knob::Endless if value >= 0.5 => pick("endless", "sans fin"),
+            Knob::Endless => pick("walls", "murs"),
+            Knob::Current => {
+                let current = Current::ALL[value as usize];
+                pick(current.label_en(), current.label())
+            }
+            Knob::Day if value == 0.0 => pick("none", "aucun"),
+            Knob::Day => format!("{value:.0} s"),
+            Knob::Atoms
+            | Knob::Arena
             | Knob::InitialPopulation
             | Knob::MaxPopulation
             | Knob::RayWidth
@@ -206,7 +291,7 @@ impl Knob {
                 format!("{value:.0}")
             }
             Knob::CopyError => format!("{:.1} %", value * 100.0),
-            Knob::FusionRest | Knob::Drift | Knob::Lifespan | Knob::Warmth => {
+            Knob::FusionRest | Knob::Drift | Knob::Wear | Knob::Warmth => {
                 format!("×{value:.1}")
             }
             Knob::RayRate | Knob::RayMutagen => format!("{value:.1}"),
@@ -218,12 +303,17 @@ impl Knob {
     pub fn flag(self) -> &'static str {
         match self {
             Knob::Arena => "size",
+            Knob::Shape => "shape",
+            Knob::Endless => "endless",
+            Knob::Current => "current",
+            Knob::Day => "day",
+            Knob::Atoms => "atoms",
             Knob::InitialPopulation => "population",
             Knob::MaxPopulation => "max-population",
             Knob::CopyError => "copy-error",
             Knob::FusionRest => "fusion-rest",
             Knob::Drift => "drift",
-            Knob::Lifespan => "lifespan",
+            Knob::Wear => "wear",
             Knob::Warmth => "warmth",
             Knob::RayRate => "ray-rate",
             Knob::RayWidth => "ray-width",

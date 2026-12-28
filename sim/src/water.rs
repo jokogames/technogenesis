@@ -1,18 +1,17 @@
 //! The water the life forms live in: warm spots that wander through it, and the loose atoms that
-//! float there, torn from strands or left by the dead.
+//! float there: what every life form is made of, eats, and gives back when it dies.
 
+use crate::basin::Basin;
 use crate::dna::Atom;
 use crate::rng::Rng;
 use glam::Vec2;
 use std::f32::consts::TAU;
 
 pub const WARM_SPOTS: usize = 3;
-/// Seconds before a loose atom comes apart.
-pub const ATOM_LIFETIME: f32 = 60.0;
-/// Seconds before a strand can catch it: torn out, it first flies away.
+/// Seconds before a body can take it in: torn out, it first flies away.
 pub const FLIGHT_TIME: f32 = 1.0;
-/// Beyond this many loose atoms, the oldest goes.
-pub const MAX_LOOSE: usize = 500;
+/// The side of the squares food is counted in.
+const PATCH: f32 = 28.0;
 
 /// A place where the water is warm. It wanders on a closed path of its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,8 +61,11 @@ pub struct Water {
     spots: [WarmSpot; WARM_SPOTS],
     /// The spots' centers and radii now, set at each step.
     now: [(Vec2, f32); WARM_SPOTS],
-    /// Oldest first.
     loose: Vec<LooseAtom>,
+    /// Loose atoms in each square of the lab, as last counted.
+    patches: Vec<u16>,
+    across: usize,
+    half: f32,
 }
 
 impl Water {
@@ -73,6 +75,9 @@ impl Water {
             now: spots.map(|s| s.at(0.0, half)),
             spots,
             loose: Vec::new(),
+            patches: Vec::new(),
+            across: 0,
+            half,
         }
     }
 
@@ -95,46 +100,25 @@ impl Water {
             .min(1.0)
     }
 
-    /// The direction in which the water gets warmer.
-    pub fn warmer(&self, point: Vec2) -> Vec2 {
-        self.now
-            .iter()
-            .map(|(center, radius)| {
-                let delta = center - point;
-                let squared = radius * radius;
-                delta * (-2.0 * delta.length_squared() / squared).exp() / squared
-            })
-            .sum()
-    }
-
-    pub fn step(&mut self, dt: f32, time: f64, half: f32) {
-        self.now = self.spots.map(|s| s.at(time, half));
+    pub fn step(&mut self, dt: f32, time: f64, basin: &Basin) {
+        self.now = self.spots.map(|s| s.at(time, basin.half));
         for loose in &mut self.loose {
             loose.age += dt;
-            loose.position += loose.velocity * dt;
+            loose.position += (loose.velocity + basin.flow(loose.position)) * dt;
             // Torn out fast, then only carried by the water.
-            let speed = loose.velocity.length();
-            if speed > 3.0 {
+            if loose.velocity.length_squared() > 9.0 {
                 loose.velocity *= 1.0 - 1.5 * dt;
             }
-            for (p, v) in [
-                (&mut loose.position.x, &mut loose.velocity.x),
-                (&mut loose.position.y, &mut loose.velocity.y),
-            ] {
-                if p.abs() > half {
-                    *p = p.clamp(-half, half);
-                    *v = -*v;
-                }
+            let (position, wall) = basin.hold(loose.position, 0.0);
+            loose.position = position;
+            if let Some(wall) = wall {
+                loose.velocity -= wall * 2.0 * loose.velocity.dot(wall).min(0.0);
             }
         }
-        self.loose.retain(|l| l.age < ATOM_LIFETIME);
     }
 
     /// Lets an atom go at this place, in any direction.
     pub fn release(&mut self, atom: Atom, position: Vec2, rng: &mut Rng) {
-        if self.loose.len() >= MAX_LOOSE {
-            self.loose.remove(0);
-        }
         self.loose.push(LooseAtom {
             atom,
             position,
@@ -143,34 +127,69 @@ impl Water {
         });
     }
 
-    #[cfg(test)]
-    pub fn put(&mut self, loose: LooseAtom) {
-        self.loose.push(loose);
+    /// Adds an atom that floats there already.
+    pub fn sow(&mut self, atom: Atom, position: Vec2, rng: &mut Rng) {
+        self.loose.push(LooseAtom {
+            atom,
+            position,
+            velocity: Vec2::from_angle(rng.angle()) * rng.range(1.0, 3.0),
+            age: FLIGHT_TIME,
+        });
     }
 
-    /// Takes a loose atom within this disc, if there is one.
-    pub fn take(&mut self, center: Vec2, radius: f32) -> Option<LooseAtom> {
-        let at = self.loose.iter().position(|l| {
-            l.age >= FLIGHT_TIME && l.position.distance_squared(center) < radius * radius
-        })?;
-        Some(self.loose.remove(at))
-    }
-
-    /// Draws the loose atoms within reach towards a point.
-    pub fn attract(&mut self, center: Vec2, reach: f32, speed: f32) {
-        for loose in &mut self.loose {
-            let delta = center - loose.position;
-            let distance = delta.length();
-            if distance < reach && distance > 1e-3 {
-                loose.velocity = delta / distance * speed;
-            }
+    /// Counts the atoms in each square, for `food`.
+    pub fn count(&mut self, half: f32) {
+        self.half = half;
+        self.across = ((half * 2.0 / PATCH).ceil() as usize).max(1);
+        self.patches.clear();
+        self.patches.resize(self.across * self.across, 0);
+        for i in 0..self.loose.len() {
+            let patch = self.patch(self.loose[i].position);
+            self.patches[patch] += 1;
         }
+    }
+
+    fn patch(&self, point: Vec2) -> usize {
+        let along = |v: f32| (((v + self.half) / PATCH) as usize).min(self.across - 1);
+        along(point.y) * self.across + along(point.x)
+    }
+
+    /// How much there is to eat around a point, from 0 to 1.
+    pub fn food(&self, point: Vec2) -> f32 {
+        if self.across == 0 {
+            return 0.0;
+        }
+        (f32::from(self.patches[self.patch(point)]) / 5.0).min(1.0)
+    }
+
+    /// Offers each loose atom, once its flight is over; those `wanted` takes leave the water.
+    pub fn offer(&mut self, mut wanted: impl FnMut(&LooseAtom) -> bool) {
+        self.loose.retain(|l| l.age < FLIGHT_TIME || !wanted(l));
+    }
+
+    /// How many loose atoms of each kind.
+    pub fn atoms(&self) -> [usize; 4] {
+        let mut count = [0; 4];
+        for loose in &self.loose {
+            count[loose.atom.index()] += 1;
+        }
+        count
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::basin::{Current, Shape};
+
+    fn basin(half: f32) -> Basin {
+        Basin {
+            shape: Shape::Disc,
+            endless: false,
+            current: Current::Calm,
+            half,
+        }
+    }
 
     #[test]
     fn warm_spots_stay_in_the_lab() {
@@ -186,39 +205,38 @@ mod tests {
     }
 
     #[test]
-    fn warmer_leads_to_the_warmth() {
-        let mut rng = Rng::new(42);
-        let water = Water::new(450.0, &mut rng);
-        for _ in 0..100 {
-            let p = Vec2::new(rng.signed(), rng.signed()) * 400.0;
-            let way = water.warmer(p).normalize_or_zero();
-            assert!(water.warmth(p + way) >= water.warmth(p) - 1e-5);
+    fn loose_atoms_float_and_never_vanish() {
+        let mut rng = Rng::new(43);
+        let mut water = Water::new(100.0, &mut rng);
+        for _ in 0..200 {
+            water.release(Atom::G, Vec2::ZERO, &mut rng);
         }
+        water.offer(|_| panic!("still flying"));
+        for i in 0..6_000 {
+            water.step(1.0 / 60.0, f64::from(i) / 60.0, &basin(100.0));
+        }
+        assert_eq!(water.atoms(), [0, 0, 200, 0]);
+        for l in water.loose() {
+            assert!(l.position.length() <= 100.1);
+        }
+        let mut left = 3;
+        water.offer(|_| {
+            left -= 1;
+            left >= 0
+        });
+        assert_eq!(water.atoms(), [0, 0, 197, 0]);
     }
 
     #[test]
-    fn loose_atoms_float_then_go() {
-        let mut rng = Rng::new(43);
-        let mut water = Water::new(100.0, &mut rng);
-        for _ in 0..MAX_LOOSE + 20 {
-            water.release(Atom::G, Vec2::ZERO, &mut rng);
+    fn food_is_felt_where_atoms_are() {
+        let mut rng = Rng::new(44);
+        let mut water = Water::new(200.0, &mut rng);
+        assert_eq!(water.food(Vec2::ZERO), 0.0);
+        for _ in 0..10 {
+            water.sow(Atom::A, Vec2::new(100.0, 100.0), &mut rng);
         }
-        assert_eq!(water.loose().len(), MAX_LOOSE);
-        assert!(water.take(Vec2::new(90.0, 90.0), 5.0).is_none());
-        assert!(water.take(Vec2::ZERO, 5.0).is_none(), "still flying");
-        water.put(LooseAtom {
-            atom: Atom::C,
-            position: Vec2::ZERO,
-            velocity: Vec2::ZERO,
-            age: FLIGHT_TIME,
-        });
-        assert!(water.take(Vec2::ZERO, 5.0).is_some());
-        for i in 0..(ATOM_LIFETIME * 60.0) as u32 + 2 {
-            water.step(1.0 / 60.0, f64::from(i) / 60.0, 100.0);
-            for l in water.loose() {
-                assert!(l.position.abs().max_element() <= 100.0);
-            }
-        }
-        assert!(water.loose().is_empty());
+        water.count(200.0);
+        assert_eq!(water.food(Vec2::new(100.0, 100.0)), 1.0);
+        assert_eq!(water.food(Vec2::new(-100.0, 100.0)), 0.0);
     }
 }

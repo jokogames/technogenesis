@@ -62,7 +62,7 @@ async fn run(options: Options) -> ExitCode {
     drop(sender);
 
     println!(
-        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6}",
+        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}",
         "seed",
         "time",
         "pop",
@@ -73,8 +73,14 @@ async fn run(options: Options) -> ExitCode {
         "mutated",
         "torn",
         "filled",
+        "crumbled",
         "length",
-        "diver"
+        "diver",
+        "stock",
+        "chains",
+        "speed",
+        "copies",
+        "loose"
     );
     let mut last: Vec<Report> = Vec::new();
     loop {
@@ -176,7 +182,7 @@ fn print_report(report: &Report) {
     let c = &report.census;
     let t = &report.totals;
     println!(
-        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6.1} {:>6.2}",
+        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6.1} {:>6.2} {:>6.0} {:>6.1} {:>6.1} {:>6} {:>6}",
         report.seed,
         report.time,
         c.population,
@@ -187,7 +193,13 @@ fn print_report(report: &Report) {
         t.mutations,
         t.torn,
         t.filled,
+        t.crumbled,
         c.mean_length,
-        c.diversity
+        c.diversity,
+        c.mean_stock,
+        c.mean_links,
+        c.mean_speed,
+        c.messengers,
+        c.loose
     );
 }

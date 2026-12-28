@@ -40,6 +40,10 @@ impl Atom {
         }
     }
 
+    pub fn from_letter(letter: char) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.letter() == letter)
+    }
+
     pub fn random(rng: &mut Rng) -> Self {
         Self::from_index(rng.below(4))
     }
@@ -77,12 +81,8 @@ impl Dna {
             .chars()
             .filter(|c| !c.is_whitespace())
             .map(|c| match c {
-                'A' => Some(Some(Atom::A)),
-                'C' => Some(Some(Atom::C)),
-                'G' => Some(Some(Atom::G)),
-                'T' => Some(Some(Atom::T)),
                 '-' => Some(None),
-                _ => None,
+                _ => Atom::from_letter(c).map(Some),
             })
             .collect::<Option<Vec<Site>>>()?;
         let whole = sites.len().is_multiple_of(ATOMS_PER_INSTRUCTION);
@@ -135,15 +135,12 @@ impl Dna {
         self.sites.iter().filter(|s| s.is_none()).count()
     }
 
-    /// Swaps the atom at this place for another; false on a hole.
-    pub fn swap(&mut self, at: usize, rng: &mut Rng) -> bool {
-        match &mut self.sites[at] {
-            Some(atom) => {
-                *atom = atom.other(rng);
-                true
-            }
-            None => false,
-        }
+    /// Puts another atom at this place; returns the one that was there, `None` on a hole, which
+    /// stays one.
+    pub fn swap(&mut self, at: usize, atom: Atom) -> Option<Atom> {
+        self.sites[at]
+            .as_mut()
+            .map(|here| std::mem::replace(here, atom))
     }
 
     /// Tears the atom out of this place, leaving a hole.
@@ -305,25 +302,16 @@ mod tests {
 
     #[test]
     fn a_strand_reads_as_instructions() {
-        let dna = strand("TAG GCA AAT CTC TGA CAG GAA CCC AAA");
-        let code: Vec<(Instruction, u8)> = (0..dna.instructions())
-            .map(|i| dna.read(i).expect("readable"))
-            .map(|op| (op.instruction, op.strength))
-            .collect();
+        let dna = strand("TAG GGA AAT CTC TGA CAG GAA CCC AAA");
+        let first = dna.read(1).expect("readable");
         assert_eq!(
-            code,
-            [
-                (Instruction::IfLight, 3),
-                (Instruction::FleeLight, 1),
-                (Instruction::Swim, 4),
-                (Instruction::Curl, 2),
-                (Instruction::IfHurt, 1),
-                (Instruction::Mend, 3),
-                (Instruction::FaceOther, 1),
-                (Instruction::Open, 2),
-                (Instruction::Swim, 1),
-            ]
+            (first.instruction, first.atom),
+            (Instruction::IfPresent, Atom::A)
         );
+        for at in 0..dna.instructions() {
+            let triplet = dna.read(at).expect("readable").atoms().map(Some);
+            assert_eq!(dna.triplet(at), triplet);
+        }
     }
 
     #[test]
@@ -347,21 +335,20 @@ mod tests {
         assert!(!dna.fill(4, Atom::C));
         assert_eq!(
             dna.read(1).map(|op| op.instruction),
-            Some(Instruction::Brake),
+            Some(Instruction::Divide),
             "another atom, another instruction"
         );
     }
 
     #[test]
-    fn a_swap_changes_one_atom() {
-        let mut rng = Rng::new(3);
-        for _ in 0..200 {
-            let before = Dna::random(&mut rng);
-            let mut after = before.clone();
-            let at = rng.below(before.sites().len());
-            assert!(after.swap(at, &mut rng));
-            assert_eq!(places_apart(&before, &after), 1);
-        }
+    fn a_swap_gives_the_old_atom_back() {
+        let mut dna = strand(&"AAA".repeat(8));
+        let before = dna.clone();
+        assert_eq!(dna.swap(5, Atom::G), Some(Atom::A));
+        assert_eq!(dna.sites()[5], Some(Atom::G));
+        assert_eq!(places_apart(&before, &dna), 1);
+        dna.tear(5);
+        assert_eq!(dna.swap(5, Atom::G), None);
     }
 
     #[test]

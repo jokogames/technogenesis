@@ -9,40 +9,45 @@ Téléchargements (Windows, Linux, macOS, Android) sur la
 
 ## Ce qu'il y a dedans
 
-- **Un ADN qui est un programme** : une ligne de quatre pseudo-atomes (A, C, G, T), de longueur
-  variable. Trois atomes font une instruction : les deux premiers disent laquelle, le troisième sa
-  force, de 1 (A) à 4 (T). Chaque forme lit son brin en boucle, et c'est tout son comportement :
+- **Des atomes, jamais créés ni perdus** : quatre sortes (A, C, G, T), comptées à l'ouverture du
+  labo. Tout en est fait, et une forme qui disparaît les rend à l'eau. Sans rayon, la population se
+  limite toute seule : chacune prend ses atomes aux autres.
+- **Un ADN qui est un programme** : trois atomes font une instruction. Aucune ne parle de nager ou
+  de tourner :
 
   | | A | C | G | T |
   |---|---|---|---|---|
-  | **A** bouge | nage | tourne à gauche | tourne à droite | freine |
-  | **C** agit sur soi | répare la membrane | s'ouvre à la fusion | attire des atomes | replie son brin |
-  | **G** s'oriente | vers une autre forme | dos à la lumière | vers le chaud | vers le froid |
-  | **T** décide | si lumière | si voisine | si abîmée | répète |
+  | **A** compte | compte les grains *x* | ajoute *n* | retire *n* | divise par *n* |
+  | **C** fabrique | accroche l'atome *x* | relâche des grains *x* | vise le côté *x* | accorde sur *x* |
+  | **G** compare | si charge ≥ *n* | si charge < *n* | si un grain *x* | si aucun grain *x* |
+  | **T** conduit | repère *x* | saute au repère *x* | attend un grain *x* | copie jusqu'au repère *x* |
 
-  Le corps vient aussi du brin : sa longueur fait la taille, ses proportions d'atomes la teinte, la
-  membrane, la solidité et la longévité.
-- **Un brin matériel** : il est replié dans le corps, et chaque atome y a sa place. En zoomant, on
-  le voit atome par atome.
-- **Le labo** : un carré d'eau, 100 formes de vie au départ, qui dérivent seules.
-- **L'eau** : des zones chaudes s'y promènent. On y lit son code plus vite, mais la chaleur décroche
-  des atomes. Les atomes arrachés et ceux des morts flottent un moment.
-- **La fusion** : deux formes adultes, reposées, et que leur code a ouvertes à la fusion, font
-  naître une nouvelle forme en se touchant. Les deux brins sont copiés avec quelques erreurs et
-  croisés en un à trois points ; plus rarement, des instructions sont écrites deux fois, perdues ou
-  inversées. Les parents restent, et se reposent avant la fusion suivante. Une population maximale
-  freine les naissances.
-- **Les rayons** : des bandes de lumière traversent le labo au hasard, de largeur, force et durée
-  variables. Ils usent la membrane, peuvent la rompre (la forme se dissout), et abîment les atomes
-  qu'ils traversent : l'un est changé pour un autre, l'autre arraché. Le trou rend son instruction
-  illisible, jusqu'à ce qu'un atome libre touché par la forme le bouche, pas toujours le même.
-- **La vieillesse** : chaque forme s'éteint au bout de sa longévité.
+- **Des ribosomes** : les fils d'exécution. L'un glisse sur le brin, l'autre lit les messagers,
+  des copies de quelques instructions. On les voit avancer en zoomant.
+- **Des chaînes d'atomes** plantées dans la membrane, seuls organes de la cellule. Chaque A pousse,
+  chaque C sent, chaque T attrape. Une chaîne qui mêle A et C sent et pousse toute seule.
+- **Des grains** : un atome qui porte un signal (nourriture, lumière, chaleur, contact), dérive dans
+  la cellule et excite la première chaîne accordée qu'il touche. Le mouvement naît de là.
+- **Un brin matériel** : il est replié dans le corps, et chaque atome y a sa place.
+- **Le labo** : cent formes au départ, la moitié issue de quatre ancêtres écrits à la main, l'autre
+  de brins au hasard.
+- **L'eau** : carrée, ronde, en couloir, en anneau ou en deux bassins reliés ; avec des murs ou sans
+  fin ; calme, traversée d'un courant ou en tourbillon ; de 300 à 3 000 unités de large. Le jour et la
+  nuit s'y suivent, et des zones chaudes s'y promènent : on y lit son code plus vite, mais la chaleur
+  décroche des atomes.
+- **La naissance** : deux formes adultes et reposées qui se touchent en font une nouvelle, si elles
+  ont à elles deux les atomes de son brin. Les deux brins sont copiés avec quelques erreurs et
+  croisés ; plus rarement, des instructions sont écrites deux fois, perdues ou inversées.
+- **Les rayons** : des bandes de lumière usent les membranes jusqu'à les rompre, cassent les
+  chaînes, décrochent les ribosomes, et changent ou arrachent les atomes des brins.
+- **L'usure** : une membrane se répare avec les atomes en stock. Une forme qui ne mange plus se
+  désagrège. Personne ne meurt de vieillesse.
 
 Dans le labo : **Espace** met en pause, **+ / −** change la vitesse (×¼ à ×64), **N** lance un
 nouveau labo, un **clic** sur une forme liste ses instructions. La **molette** (ou deux doigts)
 zoome, **glisser** déplace la vue, et **Z** ou « Voir le brin » va droit au brin de la forme choisie.
 Le panneau **Réglages**
-change le labo à tout moment (la population de départ vaut pour le prochain labo).
+change le labo à tout moment (la population et les atomes de départ valent pour le prochain labo).
 
 ## Lancer
 

@@ -1,7 +1,8 @@
 //! What the lab looks like: one mesh rebuilt every frame holds the rays' bands and the life forms'
 //! bodies; gizmos draw membranes, the rays' cores, the square, and the little flashes that mark a
 //! birth, a mutation or a rupture. From close enough, each strand shows atom by atom where it is
-//! in the body: a color and a shape for each kind, a ring for a hole.
+//! in the body: a color and a shape for each kind, a ring for a hole. The chains planted in the
+//! membrane, the grains, the messengers and the ribosomes that slide along the strand show too.
 
 use crate::lab::{Lab, LabEvent};
 use crate::zoom::Zoom;
@@ -12,16 +13,22 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
 use std::f32::consts::TAU;
-use technogenesis_sim::water::ATOM_LIFETIME;
-use technogenesis_sim::{ATOMS_PER_INSTRUCTION, Atom, Event, Fate, LifeForm, Ray};
+use technogenesis_sim::{
+    ATOMS_PER_INSTRUCTION, Atom, Basin, Event, Fate, LifeForm, Ray, SIDES, Shape, Track, World,
+};
 
-/// The water inside the square.
-const WATER: Color = Color::srgb(0.014, 0.034, 0.05);
+/// The water by night, and at noon.
+const NIGHT: LinearRgba = LinearRgba::rgb(0.0011, 0.0026, 0.0042);
+const NOON: LinearRgba = LinearRgba::rgb(0.0040, 0.0105, 0.0150);
 const OUTLINE_POINTS: usize = 40;
 /// The same, from close.
 const FINE_OUTLINE_POINTS: usize = 120;
-/// The radius of a loose atom, in lab units: about the size it has on a strand.
+/// The radius of an atom loose or in a chain, in lab units: about the size it has on a strand.
 const ATOM_RADIUS: f32 = 0.45;
+/// The same in a chain, which one also has to see from afar.
+const LINK_RADIUS: f32 = 0.95;
+/// Pieces a ray is cut into, to stop where the water does.
+const RAY_PIECES: usize = 90;
 const NUCLEUS_POINTS: usize = 16;
 /// Beyond this many flashes at once (a fast lab), new ones are not shown.
 const MAX_EFFECTS: usize = 400;
@@ -40,17 +47,68 @@ impl Plugin for ViewPlugin {
     }
 }
 
-/// The square of water, as large as the settings say.
-#[derive(Component)]
-struct Bath;
+/// The water, in the shape and the light of the moment.
+#[derive(Resource)]
+struct Bath {
+    basin: Basin,
+    mesh: Handle<Mesh>,
+    material: Handle<ColorMaterial>,
+}
 
-fn fit_bath(lab: Res<Lab>, mut baths: Query<&mut Transform, With<Bath>>) {
-    let side = lab.world.params().arena;
-    for mut transform in &mut baths {
-        if transform.scale.x != side {
-            transform.scale = Vec3::new(side, side, 1.0);
+fn fit_bath(
+    lab: Res<Lab>,
+    mut bath: ResMut<Bath>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    let basin = lab.world.params().basin();
+    if bath.basin != basin {
+        if let Some(mut mesh) = meshes.get_mut(&bath.mesh) {
+            water_shape(&basin).write(&mut mesh);
+        }
+        bath.basin = basin;
+    }
+    let color = Color::LinearRgba(NIGHT.mix(&NOON, lab.world.daylight()));
+    let stale = |m: &ColorMaterial| m.color != color;
+    if materials.get(&bath.material).is_some_and(stale)
+        && let Some(mut material) = materials.get_mut(&bath.material)
+    {
+        material.color = color;
+    }
+}
+
+/// The water filled, whatever its shape.
+fn water_shape(basin: &Basin) -> Shapes {
+    const WHITE: [f32; 4] = [1.0; 4];
+    let mut shapes = Shapes::default();
+    let outline = basin.outline();
+    match (basin.shape, &outline[..]) {
+        (Shape::Ring, [outer, inner]) => {
+            let n = outer.len();
+            for i in 0..n {
+                let next = (i + 1) % n;
+                shapes.quad([outer[i], outer[next], inner[next], inner[i]], WHITE);
+            }
+        }
+        (Shape::Pools, [line]) => {
+            // One pool, then the other, then the passage.
+            let half = line.len() / 2;
+            for pool in [&line[..half], &line[half..]] {
+                let center = pool.iter().sum::<Vec2>() / half as f32;
+                shapes.fan(center, WHITE, pool, WHITE);
+            }
+            shapes.quad(
+                [line[0], line[half - 1], line[half], line[2 * half - 1]],
+                WHITE,
+            );
+        }
+        _ => {
+            for line in &outline {
+                shapes.fan(Vec2::ZERO, WHITE, line, WHITE);
+            }
         }
     }
+    shapes
 }
 
 #[derive(Resource)]
@@ -63,13 +121,20 @@ fn setup(
     mut gizmos: ResMut<GizmoConfigStore>,
     lab: Res<Lab>,
 ) {
-    let side = lab.world.params().arena;
+    let basin = lab.world.params().basin();
+    let mesh = meshes.add(water_shape(&basin).into_mesh());
+    let material = materials.add(ColorMaterial::from_color(NIGHT));
     commands.spawn((
-        Bath,
-        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
-        MeshMaterial2d(materials.add(ColorMaterial::from_color(WATER))),
-        Transform::from_xyz(0.0, 0.0, -1.0).with_scale(Vec3::new(side, side, 1.0)),
+        Mesh2d(mesh.clone()),
+        MeshMaterial2d(material.clone()),
+        Transform::from_xyz(0.0, 0.0, -1.0),
+        NoFrustumCulling,
     ));
+    commands.insert_resource(Bath {
+        basin,
+        mesh,
+        material,
+    });
 
     let mesh = meshes.add(Shapes::default().into_mesh());
     commands.insert_resource(Canvas(mesh.clone()));
@@ -230,7 +295,7 @@ impl Look {
             look.alpha = (1.0 - p).powi(2);
             match dying.fate {
                 Fate::Ruptured => look.scale *= 1.0 + 0.5 * p,
-                Fate::Faded => {
+                Fate::Crumbled => {
                     look.scale *= 1.0 - 0.4 * p;
                     look.saturation *= 1.0 - p;
                 }
@@ -278,6 +343,122 @@ fn strand(shapes: &mut Shapes, life: &LifeForm, time: f32, alpha: f32) {
     }
 }
 
+/// The chains planted in the membrane: what one sees move from afar.
+fn chains(shapes: &mut Shapes, life: &LifeForm, time: f32, detail: f32, alpha: f32) {
+    let radius = LINK_RADIUS * (1.0 - 0.25 * detail) * life.scale();
+    for side in 0..SIDES {
+        let chain = &life.cell.chains[side];
+        let beating = chain.excitement.min(1.0);
+        let mut last = life.link_position(side, 0.0, time);
+        for (i, &atom) in chain.atoms.iter().enumerate() {
+            let at = life.link_position(side, i as f32 + 0.7, time);
+            let bond = Color::srgba(0.8, 0.88, 0.95, (0.35 + 0.4 * beating) * alpha);
+            shapes.line(last, at, radius * 0.6, linear(bond));
+            shapes.atom(
+                atom,
+                at,
+                radius,
+                life.rotation + i as f32,
+                (0.6 + 0.4 * beating) * alpha,
+            );
+            last = at;
+        }
+    }
+}
+
+/// What works inside: grains, messengers, and the ribosomes on their line.
+fn insides(shapes: &mut Shapes, life: &LifeForm, alpha: f32) {
+    let body = life.radius();
+    let atom = life.strand_radius() * 0.42 / (life.fold.len() as f32).sqrt();
+    let disc = |center: Vec2, radius: f32| -> Vec<Vec2> {
+        (0..20)
+            .map(|k| center + Vec2::from_angle(k as f32 / 20.0 * TAU) * radius)
+            .collect()
+    };
+    for grain in &life.cell.grains {
+        let at = life.place(grain.at);
+        let color = atom_color(grain.atom);
+        let fade = (3.0 - grain.age).clamp(0.0, 1.0) * alpha;
+        shapes.fan(
+            at,
+            linear(glow(color.with_alpha(0.9 * fade), 2.5)),
+            &disc(at, body * 0.055),
+            linear(color.with_alpha(0.0)),
+        );
+    }
+    for messenger in &life.cell.messengers {
+        let start = life.place(messenger.at);
+        let along = Vec2::from_angle(life.rotation + messenger.id as f32);
+        let atoms: Vec<Atom> = messenger.code.iter().flat_map(|op| op.atoms()).collect();
+        let place = |i: usize| {
+            let from_middle = i as f32 - atoms.len() as f32 * 0.5;
+            let bend = (from_middle * 0.7 + messenger.age).sin() * atom * 0.8;
+            start + along * from_middle * atom * 1.6 + along.perp() * bend
+        };
+        for i in 1..atoms.len() {
+            let color = Color::srgba(1.0, 1.0, 1.0, 0.5 * alpha);
+            shapes.line(place(i - 1), place(i), atom * 0.4, linear(color));
+        }
+        for (i, &kind) in atoms.iter().enumerate() {
+            shapes.atom(kind, place(i), atom * 0.7, i as f32, alpha);
+        }
+    }
+    for ribosome in &life.cell.ribosomes {
+        if ribosome.track == Track::Free {
+            continue;
+        }
+        // Two unequal halves, with the line between them.
+        let at = life.place(ribosome.at);
+        let up = Vec2::from_angle(life.rotation).perp();
+        for (offset, size) in [(0.9, 2.6), (-1.5, 1.8)] {
+            let center = at + up * offset * atom;
+            shapes.fan(
+                center,
+                linear(Color::srgba(0.95, 0.9, 1.0, 0.55 * alpha)),
+                &disc(center, atom * size),
+                linear(Color::srgba(0.7, 0.6, 0.95, 0.3 * alpha)),
+            );
+        }
+    }
+}
+
+/// The warm water, square by square, fading where the water ends.
+fn warmth(shapes: &mut Shapes, world: &World, basin: &Basin) {
+    const ACROSS: usize = 48;
+    let strength = 0.16 * world.params().warmth.min(2.0);
+    let cell = basin.half * 2.0 / ACROSS as f32;
+    let first = shapes.positions.len() as u32;
+    let mut heat = Vec::with_capacity((ACROSS + 1) * (ACROSS + 1));
+    for y in 0..=ACROSS {
+        for x in 0..=ACROSS {
+            let p = Vec2::new(x as f32, y as f32) * cell - basin.half;
+            let edge = if basin.shape == Shape::Square {
+                1.0
+            } else {
+                (-basin.distance(p) / cell).clamp(0.0, 1.0)
+            };
+            let alpha = world.water().warmth(p) * edge * strength;
+            shapes.vertex(p, [1.0, 0.32, 0.08, alpha]);
+            heat.push(alpha);
+        }
+    }
+    let row = ACROSS + 1;
+    for y in 0..ACROSS {
+        for x in 0..ACROSS {
+            let corners = [
+                y * row + x,
+                y * row + x + 1,
+                (y + 1) * row + x + 1,
+                (y + 1) * row + x,
+            ];
+            if corners.iter().any(|&c| heat[c] > 0.002) {
+                let [a, b, c, d] = corners.map(|c| first + c as u32);
+                shapes.indices.extend([a, b, c, a, c, d]);
+            }
+        }
+    }
+}
+
 fn draw_mesh(
     lab: Res<Lab>,
     zoom: Res<Zoom>,
@@ -286,36 +467,25 @@ fn draw_mesh(
 ) {
     let detail = zoom.detail();
     let world = &lab.world;
-    let half = world.half();
+    let basin = world.params().basin();
     let time = world.time() as f32;
     let mut shapes = Shapes::default();
 
-    for &(center, radius) in world.water().spots() {
-        let warmth = world.params().warmth.min(2.0);
-        for share in [1.3, 0.8] {
-            let rim: Vec<Vec2> = (0..64)
-                .map(|k| Vec2::from_angle(k as f32 / 64.0 * TAU) * radius * share)
-                .map(|p| (center + p).clamp(Vec2::splat(-half), Vec2::splat(half)))
-                .collect();
-            let color = |alpha| [1.0, 0.32, 0.08, alpha];
-            shapes.fan(center, color(0.045 * warmth), &rim, color(0.0));
-        }
-    }
+    warmth(&mut shapes, world, &basin);
 
     for loose in world.water().loose() {
         // From afar, a speck of the same size whatever the zoom.
         let radius = ATOM_RADIUS.max(1.1 / zoom.magnification());
         if zoom.sees(loose.position, radius) {
-            let fade = (ATOM_LIFETIME - loose.age).clamp(0.0, 5.0) / 5.0;
-            let alpha = fade * (0.4 + 0.6 * detail);
+            let alpha = 0.3 + 0.7 * detail;
             shapes.atom(loose.atom, loose.position, radius, loose.age, alpha);
         }
     }
 
     for ray in world.rays() {
         let i = ray.intensity();
-        band(&mut shapes, ray, half, 1.0, [0.55, 0.45, 1.0, 0.13 * i]);
-        band(&mut shapes, ray, half, 0.3, [0.8, 0.7, 1.0, 0.22 * i]);
+        band(&mut shapes, ray, &basin, 1.0, [0.55, 0.45, 1.0, 0.13 * i]);
+        band(&mut shapes, ray, &basin, 0.3, [0.8, 0.7, 1.0, 0.22 * i]);
     }
 
     for life in world.lives() {
@@ -338,8 +508,12 @@ fn draw_mesh(
             &rim,
             linear(hsla(hue, look.saturation, look.lightness, 0.45 * veil)),
         );
-        if detail > 0.0 {
+        if life.is_alive() {
+            chains(&mut shapes, life, time, detail, look.alpha);
+        }
+        if detail > 0.0 && life.is_alive() {
             strand(&mut shapes, life, time, detail * look.alpha);
+            insides(&mut shapes, life, detail);
         }
         if detail >= 1.0 {
             continue;
@@ -365,30 +539,55 @@ fn draw_mesh(
     }
 }
 
-/// A ray's band, `share` of its width, inside the square.
-fn band(shapes: &mut Shapes, ray: &Ray, half: f32, share: f32, color: [f32; 4]) {
+/// The pieces of a line parallel to a ray, `offset` from its center, that cross the water.
+fn lit(ray: &Ray, basin: &Basin, offset: f32) -> Vec<(Vec2, Vec2)> {
+    let Some((from, to)) = ray.segment_in(basin.half, offset) else {
+        return Vec::new();
+    };
+    if basin.shape == Shape::Square {
+        return vec![(from, to)];
+    }
+    let at = |k: usize| from.lerp(to, k as f32 / RAY_PIECES as f32);
+    (0..RAY_PIECES)
+        .map(|k| (at(k), at(k + 1)))
+        .filter(|(a, b)| basin.distance((a + b) * 0.5) < 0.0)
+        .collect()
+}
+
+/// A ray's band, `share` of its width, where there is water.
+fn band(shapes: &mut Shapes, ray: &Ray, basin: &Basin, share: f32, color: [f32; 4]) {
     let offset = ray.width * share * 0.5;
-    if let (Some((a, b)), Some((c, d))) =
-        (ray.segment_in(half, -offset), ray.segment_in(half, offset))
-    {
-        shapes.quad([a, b, d, c], color);
+    if basin.shape == Shape::Square {
+        let half = basin.half;
+        if let (Some((a, b)), Some((c, d))) =
+            (ray.segment_in(half, -offset), ray.segment_in(half, offset))
+        {
+            shapes.quad([a, b, d, c], color);
+        }
+        return;
+    }
+    let side = ray.direction().perp() * offset;
+    for (a, b) in lit(ray, basin, 0.0) {
+        shapes.quad([a - side, b - side, b + side, a + side], color);
     }
 }
 
 fn draw_lines(lab: Res<Lab>, zoom: Res<Zoom>, real: Res<Time<Real>>, mut gizmos: Gizmos) {
     let world = &lab.world;
-    let half = world.half();
+    let basin = world.params().basin();
     let time = world.time() as f32;
 
-    gizmos.rect_2d(
-        Isometry2d::IDENTITY,
-        Vec2::splat(half * 2.0),
-        Color::srgba(0.4, 0.6, 0.7, 0.35),
-    );
+    // Where one can go round, the edge is only a hint.
+    let (across, up) = basin.wraps();
+    let edge = Color::srgba(0.4, 0.6, 0.7, if across || up { 0.15 } else { 0.4 });
+    for mut line in basin.outline() {
+        line.push(line[0]);
+        gizmos.linestrip_2d(line, edge);
+    }
 
     for ray in world.rays() {
-        if let Some((a, b)) = ray.segment_in(half, 0.0) {
-            let color = glow(Color::srgba(0.75, 0.65, 1.0, ray.intensity()), 2.5);
+        let color = glow(Color::srgba(0.75, 0.65, 1.0, ray.intensity()), 2.5);
+        for (a, b) in lit(ray, &basin, 0.0) {
             gizmos.line_2d(a, b, color);
         }
     }
@@ -399,7 +598,7 @@ fn draw_lines(lab: Res<Lab>, zoom: Res<Zoom>, real: Res<Time<Real>>, mut gizmos:
         }
         let look = Look::of(life);
         let health = life.health();
-        if zoom.detail() > 0.0 {
+        if zoom.detail() > 0.0 && life.is_alive() {
             let radius = life.strand_radius() * 0.42 / (life.fold.len() as f32).sqrt();
             let color = Color::srgba(1.0, 0.45, 0.4, zoom.detail() * look.alpha);
             for (i, site) in life.dna.sites().iter().enumerate() {
@@ -492,7 +691,7 @@ fn collect_effects(
             Event::Torn { id, position, .. } => (EffectKind::Tear, id, position),
             Event::Filled { id, position, .. } => (EffectKind::Filling, id, position),
             Event::Ruptured { id, position } => (EffectKind::Rupture, id, position),
-            Event::Faded { id, position } => (EffectKind::Fading, id, position),
+            Event::Crumbled { id, position } => (EffectKind::Fading, id, position),
             Event::Ray { .. } => continue,
         };
         let hue = lab.world.get(id).map_or(0.0, |l| l.traits.hue);

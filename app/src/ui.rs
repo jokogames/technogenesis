@@ -8,7 +8,7 @@ use crate::zoom::{self, Zoom};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
 use technogenesis_sim::{
-    ATOMS_PER_INSTRUCTION, Fate, Instruction, Knob, LifeForm, MAX_INSTRUCTIONS, Op,
+    ATOMS_PER_INSTRUCTION, Atom, Fate, Knob, LifeForm, MAX_INSTRUCTIONS, SIDES,
 };
 
 const PANEL: Color = Color::srgba(0.025, 0.055, 0.075, 0.86);
@@ -240,7 +240,7 @@ fn spawn_settings(commands: &mut Commands, fonts: &Fonts) {
                 left: px(10),
                 width: px(330),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4),
+                row_gap: px(1),
                 ..default()
             }),
         ))
@@ -282,7 +282,7 @@ fn spawn_settings(commands: &mut Commands, fonts: &Fonts) {
         let value = commands
             .spawn((
                 Node {
-                    width: px(62),
+                    width: px(66),
                     justify_content: JustifyContent::Center,
                     ..default()
                 },
@@ -416,31 +416,6 @@ fn spawn_row(commands: &mut Commands, fonts: &Fonts, at: usize) -> Entity {
         .id()
 }
 
-/// An instruction in words, with its strength.
-fn describe(op: Option<Op>) -> String {
-    let Some(Op {
-        instruction,
-        strength,
-    }) = op
-    else {
-        return t("unreadable", "illisible").to_string();
-    };
-    let label = t(instruction.label_en(), instruction.label());
-    match instruction {
-        Instruction::IfLight | Instruction::IfNear | Instruction::IfHurt => {
-            format!("{label}, {} {strength}", t("else skip", "sinon saute"))
-        }
-        Instruction::Repeat => {
-            if lang::french() {
-                format!("{label} depuis {strength} avant")
-            } else {
-                format!("{label} from {strength} back")
-            }
-        }
-        _ => format!("{label} {strength}"),
-    }
-}
-
 fn show_panels(
     lab: Res<Lab>,
     show: Res<ShowSettings>,
@@ -520,22 +495,57 @@ fn stats(lab: &Lab) -> String {
     let mean = decimal(census.mean_generation, 1);
     let diversity = decimal(census.diversity, 2);
     let length = census.mean_length.round();
-    let (population, max, births, ruptures, mutations) = (
+    let (population, max, births, ruptures, crumbled, mutations) = (
         census.population,
         census.max_generation,
         totals.births,
         totals.ruptures,
+        totals.crumbled,
         totals.mutations,
     );
     if lang::french() {
         format!(
-            "{time} · {population} formes · génération moyenne {mean} (max {max}) · {births} naissances · {ruptures} ruptures · {mutations} mutations · codes de {length} instructions, diversité {diversity}"
+            "{time} · {population} formes · génération moyenne {mean} (max {max}) · {births} naissances · {ruptures} ruptures · {crumbled} désagrégées · {mutations} mutations · codes de {length} instructions, diversité {diversity}"
         )
     } else {
         format!(
-            "{time} · {population} forms · mean generation {mean} (max {max}) · {births} births · {ruptures} ruptures · {mutations} mutations · codes of {length} instructions, diversity {diversity}"
+            "{time} · {population} forms · mean generation {mean} (max {max}) · {births} births · {ruptures} ruptures · {crumbled} crumbled · {mutations} mutations · codes of {length} instructions, diversity {diversity}"
         )
     }
+}
+
+/// What a life form has in stock, and the chains it built, from foot to end.
+fn inside(life: &LifeForm) -> String {
+    let stock: Vec<String> = Atom::ALL
+        .iter()
+        .zip(life.cell.stock)
+        .map(|(atom, n)| format!("{} {n}", atom.letter()))
+        .collect();
+    let names = [
+        t("front", "avant"),
+        t("left", "gauche"),
+        t("right", "droite"),
+        t("back", "arrière"),
+    ];
+    let chains: Vec<String> = (0..SIDES)
+        .filter(|&side| !life.cell.chains[side].atoms.is_empty())
+        .map(|side| {
+            let atoms = &life.cell.chains[side].atoms;
+            let letters: String = atoms.iter().map(|a| a.letter()).collect();
+            format!("{} {letters}", names[side])
+        })
+        .collect();
+    let chains = if chains.is_empty() {
+        t("none", "aucune").to_string()
+    } else {
+        chains.join(" · ")
+    };
+    format!(
+        "{} {}\n{} {chains}",
+        t("Stock:", "Stock :"),
+        stock.join(" · "),
+        t("Chains:", "Chaînes :"),
+    )
 }
 
 fn info(life: &LifeForm) -> String {
@@ -551,7 +561,10 @@ fn info(life: &LifeForm) -> String {
             "membrane ruptured, dissolving",
             "membrane rompue, se dissout",
         ),
-        Some(_) => t("dying of old age", "s'éteint de vieillesse"),
+        Some(_) => t(
+            "out of atoms, coming apart",
+            "à court d'atomes, se désagrège",
+        ),
     };
     let (generation, age, membrane, mutations) = (
         life.generation,
@@ -562,13 +575,14 @@ fn info(life: &LifeForm) -> String {
     let plural = |n: usize| if n > 1 { "s" } else { "" };
     let (length, holes) = (life.dna.instructions(), life.dna.holes());
     let (mutated, holed) = (plural(mutations as usize), plural(holes));
+    let inside = inside(life);
     if french {
         format!(
-            "Génération {generation}, {origin}\nÂge {age} · membrane {membrane} %\n{length} instructions · {mutations} mutation{mutated} · {holes} trou{holed}\n{state}"
+            "Génération {generation}, {origin}\nÂge {age} · membrane {membrane} %\n{length} instructions · {mutations} mutation{mutated} · {holes} trou{holed}\n{inside}\n{state}"
         )
     } else {
         format!(
-            "Generation {generation}, {origin}\nAge {age} · membrane {membrane} %\n{length} instructions · {mutations} mutation{mutated} · {holes} hole{holed}\n{state}"
+            "Generation {generation}, {origin}\nAge {age} · membrane {membrane} %\n{length} instructions · {mutations} mutation{mutated} · {holes} hole{holed}\n{inside}\n{state}"
         )
     }
 }
@@ -592,7 +606,7 @@ fn refresh_texts(lab: Res<Lab>, zoom: Res<Zoom>, mut texts: Query<(&Live, &mut T
                 }
             }
             Live::Stats => stats(&lab),
-            Live::Knob(knob) => comma(knob.format(knob.get(&lab.params))),
+            Live::Knob(knob) => comma(knob.format(knob.get(&lab.params), lang::french())),
             Live::Title => selected.map_or(String::new(), |l| {
                 format!("{} {}", t("Form no.", "Forme n°"), l.id)
             }),
@@ -603,9 +617,14 @@ fn refresh_texts(lab: Res<Lab>, zoom: Res<Zoom>, mut texts: Query<(&Live, &mut T
                 t("See its strand", "Voir le brin")
             }
             .to_string(),
-            Live::Instruction(at) => selected
-                .filter(|l| at < l.dna.instructions())
-                .map_or(String::new(), |l| describe(l.dna.read(at))),
+            Live::Instruction(at) => {
+                selected
+                    .filter(|l| at < l.dna.instructions())
+                    .map_or(String::new(), |l| match l.dna.read(at) {
+                        Some(op) => op.describe(lang::french()),
+                        None => t("unreadable", "illisible").to_string(),
+                    })
+            }
             Live::AtomLetter(at) => selected
                 .and_then(|l| l.dna.sites().get(at).copied().flatten())
                 .map_or(String::new(), |atom| atom.letter().to_string()),

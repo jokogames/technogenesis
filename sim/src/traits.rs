@@ -30,10 +30,8 @@ pub struct Traits {
     pub fusion_rest: f32,
     /// From 0 to 1: how much of the harm done to its atoms the strand shrugs off.
     pub stability: f32,
-    /// Seconds before the life form fades of old age.
-    pub lifespan: f32,
-    /// Radians per second.
-    pub spin: f32,
+    /// Free atoms of each kind it can hold.
+    pub room: u16,
     /// Phases of the outline's irregular waves, so each strand has its own.
     pub phases: [f32; 3],
 }
@@ -54,7 +52,6 @@ impl Traits {
         let [a, c, g, t] = dna.composition().map(|n| n as f32);
         let atoms = (a + c + g + t).max(1.0);
         let tally = dna.tally();
-        let count = |i: Instruction| tally[i.index()] as f32;
         let instructions = dna.instructions() as f32;
 
         // A long code makes a large body with a strong membrane, but takes long to read and copy.
@@ -65,21 +62,16 @@ impl Traits {
         );
         // C and G hold tight: they resist, but read slowly.
         let tight = between(0.3, 0.7, (c + g) / atoms);
-        // A and G thicken the membrane, C and T make it last.
+        // A and G thicken the membrane, C and T leave room inside.
         let thick = between(0.3, 0.7, (a + g) / atoms);
         // The balance of the atoms, as a direction and how far it leans.
         let balance = Vec2::new(a - g, c - t) / atoms;
         let kinds = tally.iter().filter(|&&n| n > 0).count() as f32;
-        let senses: u32 = Instruction::ALL
-            .iter()
-            .filter(|i| i.senses())
-            .map(|i| tally[i.index()])
-            .sum();
-        let turns = count(Instruction::TurnLeft) - count(Instruction::TurnRight);
+        let built = tally[Instruction::Build.index()];
         Self {
             radius: lerp(7.0, 20.0, length),
-            lobes: senses.min(7),
-            lobe_depth: lerp(0.05, 0.2, between(0.0, 0.5, senses as f32 / instructions)),
+            lobes: built.min(7),
+            lobe_depth: lerp(0.05, 0.2, between(0.0, 0.5, built as f32 / instructions)),
             irregularity: lerp(0.02, 0.14, kinds / INSTRUCTION_COUNT as f32),
             membrane: lerp(30.0, 110.0, thick) * lerp(0.6, 2.2, length),
             hue: balance.to_angle().to_degrees().rem_euclid(360.0),
@@ -88,8 +80,7 @@ impl Traits {
             reading: lerp(9.0, 5.0, tight),
             fusion_rest: lerp(9.0, 14.0, length),
             stability: lerp(0.0, 0.85, tight),
-            lifespan: lerp(220.0, 60.0, thick),
-            spin: (turns * 0.2).clamp(-0.8, 0.8),
+            room: (lerp(16.0, 40.0, length) * lerp(1.3, 0.8, thick)) as u16,
             phases: [phase(0), phase(16), phase(32)],
         }
     }

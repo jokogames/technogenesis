@@ -9,58 +9,96 @@
   speed it is watched at. The app runs as many steps per frame as the speed asks (at most 240,
   then it simply runs slower).
 
+## Atoms
+
+Four kinds, A C G T, counted once when a lab opens: none is ever made or lost
+(`World::atoms`, checked by a test). Strands, chains, grains, messengers and stocks are made of
+them, and a life form that ends gives them all back to the water. So nothing has to say how many
+life forms there can be: they take each other's atoms. `max_population` only guards the machine.
+
+What is written by hand is the physics: what each atom does in a chain, how things touch, wear and
+drift, and what each triplet means. The aim is to write as little as possible of what life forms do.
+
 ## The code
 
-A strand is a line of atoms, A C G T, read three by three (`code.rs`). The first two atoms say
-which of 16 instructions it is, the third its strength, 1 (A) to 4 (T). The first atom alone gives
-the family, so a mutation there changes the most and one on the third only nudges:
+A strand is read three atoms by three (`code.rs`). The first two say which of 16 instructions it
+is, the third on what:
 
 | | A | C | G | T |
 |---|---|---|---|---|
-| A moves | swim | turn left | turn right | brake |
-| C acts on the body | mend membrane | open to fusion | attract atoms | curl its strand |
-| G turns towards | another form | away from light | the warm | the cold |
-| T decides | if light | if a neighbor | if hurt | repeat |
+| A counts | charge = grains *x* nearby | add *n* | subtract *n* | divide by *n* |
+| C makes | attach atom *x* to the chain aimed at | release grains *x*: one, plus the charge | aim side *x* | tune to grain *x* |
+| G compares | if charge ≥ *n* | if charge < *n* | if a grain *x* is near | if none is |
+| T leads the thread | marker *x* | jump to marker *x* | wait for a grain *x* | copy up to marker *x* |
 
-A false condition skips as many instructions as its strength. A repeat goes back as many, once per
-pass, so the end is always reached. Every triplet means something: no strand is invalid.
+| Third atom | Number | Grain, and what a chain tuned to it feels | Atom in a chain | Side |
+|---|---|---|---|---|
+| A | 1 | food (loose atoms) | pushes | front |
+| C | 2 | light (rays, and the sun a little) | feels | left |
+| G | 3 | heat | nothing yet | right |
+| T | 4 | touch (another membrane, a wall) | grips loose atoms | back |
 
-`TAG GCA AAT CTC TGA CAG GAA CCC AAA` reads: if light (else skip 3), back to the light 1, swim 4,
-curl 2, if hurt (else skip 1), mend 3, face another form 1, open to fusion 2, swim 1. It seeks
-company, runs from rays and mends when it must.
+A false condition skips the next instruction. At the end the ribosome starts again. Every triplet
+means something, so no strand is invalid; jumps aim at markers and not at distances, so they
+survive an insertion.
 
-A life form reads 5 to 9 instructions per second, from the first to the last and over again
-(`LifeForm::read`). Nothing costs energy: the price of an instruction is the time it takes, so a
-long code reacts late. The execution is not shown in the app, on purpose for now.
+## The cell
+
+`cell.rs`; places are relative to the body, of radius 1.
+
+- **Ribosomes** are the threads: each slides along a line at 5 to 9 instructions per second and has
+  one number, its charge. The first reads the strand, the second reads messengers.
+- **Chains**, one per side, up to 6 atoms, are all the organs there are. A chain with C and A feels
+  and pushes by itself, with no ribosome in between: nobody listed that organ.
+- **Grains** are single atoms that carry a signal. They drift at random for 3 s, and excite the
+  first chain tuned to them they touch: where things are is how they are wired.
+- **Messengers** are copies of a few instructions (`copy up to marker`). They drift until the free
+  ribosome reads them, four times at most, then go back to the stock.
+
+An excited chain pushes, one unit per A. On a side it pushes its side forward, so the body turns
+away; at the back it pushes ahead; at the front it pushes backwards (`LifeForm::swim`).
+
+`ancestors.rs` holds the four strands written by hand. A new lab opens with half of them, half of
+strands drawn at random.
+
+## Wear
+
+The membrane wears by itself, and takes atoms from the stock to mend. A life form that no longer
+eats runs out, and crumbles. Nothing dies of old age. Ends fall off chains with time, so a code must
+come back to what it built. Under half its membrane, a cell leaks grains.
+
+A body takes in the loose atoms it touches, up to the room it has; a chain with T reaches further.
 
 ## The body
 
 What a strand is made of gives its body (`Traits::of`), with a price for each gain:
 
-- length: size, and the rest between fusions; a large body is also hit more;
+- length: size, a stronger membrane and more room, but more atoms for each child;
 - C and G against A and T: a tight strand resists harm but reads slowly;
-- A and G against C and T: a thick membrane, or a long life;
-- the balance of atoms: hue; the number of sensing instructions: lobes; left against right turns:
-  spin.
+- A and G against C and T: a thick membrane, or room for more atoms;
+- the balance of atoms: hue; the number of `attach`: lobes.
 
 ## The strand in space
 
 The line is folded once, at birth (`fold.rs`): each atom bends it by its own angle, then it settles
 so that no two atoms overlap, in a circle that fits in the body. `LifeForm::atom_position` says
 where an atom is in the lab, for the rays that hit it and for the view that draws it: what one sees
-is what is harmed. Curling the strand makes it smaller, so fewer rays cross it, and slows the body.
+is what is harmed.
 
 ## The water
 
+`basin.rs` gives its shape (square, round, corridor, ring, two pools joined by a passage), its edges
+(walls, or endless where they are straight: the square, the corridor's ends) and its current. A
+shape is a distance to its edge, and that is all the walls need. Across an endless edge, life forms
+neither touch nor feel each other.
+
 Three warm spots wander on closed paths (`water.rs`). Warmth speeds the reading up and shakes atoms
-out. An atom torn out floats for a minute, like a third of those a dead life form leaves. A strand
-with a hole catches the first loose atom its body touches, whatever its kind: the instruction comes
-back, often as another one.
+out. The sun rises and sets (`day`), and is felt as a faint light.
 
 ## Fusion
 
-Two grown, rested, living life forms that touch while both are open (the `open to fusion`
-instruction) make a child, if the population is under its maximum (`dna::fuse`):
+Two grown, rested life forms that touch make a child if both stocks together hold the atoms of its
+strand (`World::touch`, `dna::fuse`):
 
 1. each parent's strand is copied, each atom miscopied with probability `copy_error`, and holes
    filled at random;
@@ -69,7 +107,8 @@ instruction) make a child, if the population is under its maximum (`dna::fuse`):
 3. 8 % chance that 1 to 4 instructions are written twice, 8 % that as many are lost;
 4. 3 % chance that one instruction's atoms are reversed.
 
-A strand holds 6 to 40 instructions. The parents stay, and rest for a time their length gives
+Each parent pays half of the strand, then gives a quarter of its stock. A strand holds 6 to 40
+instructions. The parents stay, and rest for a time their length gives
 (times the `fusion_rest` setting). The child is born at 45 % of its size, grows for 4 s, and rests
 before its first fusion.
 
@@ -79,20 +118,20 @@ A Poisson process (`ray_rate` per second) of bands across the whole square, each
 center, angle, width, strength and duration around the settings' means, flashing in and fading
 out. A life form in a band loses `strength × intensity` membrane per second. Each atom inside the
 band is harmed with probability `ray_mutagen × strength / 100 × intensity × (1 − stability) / 54`
-per second: swapped for another six times in ten, torn out otherwise. A membrane worn to zero
-ruptures: the life form dissolves in 1.6 s.
+per second: swapped for one of the stock six times in ten, torn out otherwise. A ray also breaks the
+ends of the chains it crosses and knocks ribosomes off their line. A membrane worn to zero ruptures.
 
 ## The view
 
 The zoom goes from the whole square to 40 times closer. Strands fade in between ×1.8 and ×4; atoms
 have a color and a shape each (A triangle, C square, G hexagon, T disc), a hole is a red ring, and
 the bonds inside an instruction are thicker than those between two. What is out of the window is not
-drawn. `cargo run --features shots -- --shots <folder>` saves pictures of each level.
+drawn. Chains show from afar; grains, messengers and ribosomes with the strand. `cargo run --features shots -- --shots <folder>` saves pictures of each level.
 
 ## Contacts
 
 Life forms are sorted into 48-unit cells each step; only pairs in the same or neighboring cells
-are tested. Touching pairs are pushed apart and turned away from each other.
+are tested. The same cells tell which body a loose atom touches.
 
 ## Headless
 
