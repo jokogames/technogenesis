@@ -32,10 +32,24 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Effects>()
             .add_systems(Startup, setup)
+            .add_systems(Update, fit_bath)
             .add_systems(
                 PostUpdate,
                 (collect_effects, draw_mesh, draw_lines, draw_effects),
             );
+    }
+}
+
+/// The square of water, as large as the settings say.
+#[derive(Component)]
+struct Bath;
+
+fn fit_bath(lab: Res<Lab>, mut baths: Query<&mut Transform, With<Bath>>) {
+    let side = lab.world.params().arena;
+    for mut transform in &mut baths {
+        if transform.scale.x != side {
+            transform.scale = Vec3::new(side, side, 1.0);
+        }
     }
 }
 
@@ -51,9 +65,10 @@ fn setup(
 ) {
     let side = lab.world.params().arena;
     commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(side, side))),
+        Bath,
+        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
         MeshMaterial2d(materials.add(ColorMaterial::from_color(WATER))),
-        Transform::from_xyz(0.0, 0.0, -1.0),
+        Transform::from_xyz(0.0, 0.0, -1.0).with_scale(Vec3::new(side, side, 1.0)),
     ));
 
     let mesh = meshes.add(Shapes::default().into_mesh());
@@ -289,7 +304,7 @@ fn draw_mesh(
 
     for loose in world.water().loose() {
         // From afar, a speck of the same size whatever the zoom.
-        let radius = ATOM_RADIUS.max(1.1 / zoom.now);
+        let radius = ATOM_RADIUS.max(1.1 / zoom.magnification());
         if zoom.sees(loose.position, radius) {
             let fade = (ATOM_LIFETIME - loose.age).clamp(0.0, 5.0) / 5.0;
             let alpha = fade * (0.4 + 0.6 * detail);
@@ -497,7 +512,7 @@ fn draw_effects(
     mut gizmos: Gizmos,
 ) {
     // What happens to one atom shrinks as one gets closer, down to the atom's own size.
-    let size = (1.0 / zoom.now).max(0.07);
+    let size = (1.0 / zoom.magnification()).max(0.07);
     let dt = real.delta_secs();
     effects.0.retain_mut(|effect| {
         effect.age += dt;

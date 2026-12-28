@@ -15,7 +15,6 @@ const BUTTON: Color = Color::srgba(0.1, 0.19, 0.24, 0.95);
 const TEXT: Color = Color::srgb(0.87, 0.94, 0.96);
 const MUTED: Color = Color::srgb(0.56, 0.68, 0.72);
 const ACCENT: Color = Color::srgb(0.55, 0.9, 0.85);
-const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.08);
 /// Narrower than this, the settings start folded away.
 const NARROW: f32 = 900.0;
 /// Instructions in one column of the inspector.

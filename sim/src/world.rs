@@ -818,6 +818,20 @@ mod tests {
     }
 
     #[test]
+    fn the_water_can_shrink_and_grow_around_everyone() {
+        let mut world = World::new(Params::default());
+        for arena in [300.0, 3_000.0, 900.0] {
+            let mut params = world.params().clone();
+            params.arena = arena;
+            world.set_params(params);
+            world.run_for(3.0);
+            for life in world.lives().iter().filter(|l| l.is_alive()) {
+                assert!(life.position.abs().max_element() <= arena * 0.5 + 40.0);
+            }
+        }
+    }
+
+    #[test]
     fn old_age_fades() {
         let mut world = World::new(Params {
             initial_population: 0,

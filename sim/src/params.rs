@@ -57,6 +57,7 @@ impl Default for Params {
 /// One setting of the lab, as the panel shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Knob {
+    Arena,
     InitialPopulation,
     MaxPopulation,
     CopyError,
@@ -72,7 +73,8 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 12] = [
+    pub const ALL: [Knob; 13] = [
+        Knob::Arena,
         Knob::InitialPopulation,
         Knob::MaxPopulation,
         Knob::CopyError,
@@ -89,6 +91,7 @@ impl Knob {
 
     pub fn label(self) -> &'static str {
         match self {
+            Knob::Arena => "Taille du milieu",
             Knob::InitialPopulation => "Population de départ",
             Knob::MaxPopulation => "Population max",
             Knob::CopyError => "Erreurs de copie",
@@ -107,6 +110,7 @@ impl Knob {
     /// The setting's name in English.
     pub fn label_en(self) -> &'static str {
         match self {
+            Knob::Arena => "Size of the water",
             Knob::InitialPopulation => "Starting population",
             Knob::MaxPopulation => "Max population",
             Knob::CopyError => "Copy errors",
@@ -125,6 +129,7 @@ impl Knob {
     /// Lowest value, highest value, and how much one press changes it.
     pub fn range(self) -> (f32, f32, f32) {
         match self {
+            Knob::Arena => (300.0, 3000.0, 100.0),
             Knob::InitialPopulation => (2.0, 400.0, 10.0),
             Knob::MaxPopulation => (10.0, 800.0, 25.0),
             Knob::CopyError => (0.0, 0.2, 0.005),
@@ -147,6 +152,7 @@ impl Knob {
 
     pub fn get(self, params: &Params) -> f32 {
         match self {
+            Knob::Arena => params.arena,
             Knob::InitialPopulation => params.initial_population as f32,
             Knob::MaxPopulation => params.max_population as f32,
             Knob::CopyError => params.copy_error,
@@ -167,6 +173,7 @@ impl Knob {
         let (low, high, _) = self.range();
         let value = value.clamp(low, high);
         match self {
+            Knob::Arena => params.arena = value,
             Knob::InitialPopulation => params.initial_population = value.round() as u32,
             Knob::MaxPopulation => params.max_population = value.round() as u32,
             Knob::CopyError => params.copy_error = value,
@@ -191,7 +198,11 @@ impl Knob {
 
     pub fn format(self, value: f32) -> String {
         match self {
-            Knob::InitialPopulation | Knob::MaxPopulation | Knob::RayWidth | Knob::RayStrength => {
+            Knob::Arena
+            | Knob::InitialPopulation
+            | Knob::MaxPopulation
+            | Knob::RayWidth
+            | Knob::RayStrength => {
                 format!("{value:.0}")
             }
             Knob::CopyError => format!("{:.1} %", value * 100.0),
@@ -206,6 +217,7 @@ impl Knob {
     /// The name used on the headless program's command line.
     pub fn flag(self) -> &'static str {
         match self {
+            Knob::Arena => "size",
             Knob::InitialPopulation => "population",
             Knob::MaxPopulation => "max-population",
             Knob::CopyError => "copy-error",

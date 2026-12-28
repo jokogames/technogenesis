@@ -2,10 +2,13 @@
 //! picked while close is followed, down to the atoms of its strand.
 
 use crate::lab::{Blocks, Lab};
+use bevy::camera::ScalingMode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input::touch::Touches;
 use bevy::prelude::*;
 
+/// The side of the water a magnification of 1 shows whole.
+const USUAL_ARENA: f32 = 900.0;
 /// Closest look: an atom is then a few millimeters wide on the screen.
 const MAX_ZOOM: f32 = 40.0;
 /// The whole square in view, whatever the window's shape, with a little water around it.
@@ -37,6 +40,8 @@ pub struct Zoom {
     follow: bool,
     /// Half of what the window shows, in lab units.
     pub half_view: Vec2,
+    /// The side of the water, which the settings can change at any time.
+    arena: f32,
 }
 
 impl Default for Zoom {
@@ -48,6 +53,7 @@ impl Default for Zoom {
             anchor: None,
             follow: false,
             half_view: Vec2::splat(1e6),
+            arena: USUAL_ARENA,
         }
     }
 }
@@ -60,12 +66,21 @@ impl Zoom {
 
     /// Close enough that strands are what one looks at.
     pub fn is_close(&self) -> bool {
-        self.wanted > 4.0
+        self.wanted * USUAL_ARENA / self.arena > 4.0
+    }
+
+    /// How large things look, whatever the size of the water: 1 for the usual one seen whole.
+    pub fn magnification(&self) -> f32 {
+        self.now * USUAL_ARENA / self.arena
+    }
+
+    fn closest(&self) -> f32 {
+        MAX_ZOOM * self.arena / USUAL_ARENA
     }
 
     /// How much of the strands shows, from 0 (from afar) to 1.
     pub fn detail(&self) -> f32 {
-        let t = ((self.now - 1.8) / 2.2).clamp(0.0, 1.0);
+        let t = ((self.magnification() - 1.8) / 2.2).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
 
@@ -76,8 +91,8 @@ impl Zoom {
     }
 
     /// Goes to the life form picked, close enough for its body to fill the window.
-    pub fn go_to_strand(&mut self, arena: f32, radius: f32) {
-        self.wanted = (Self::whole(arena) / (radius * 2.6)).clamp(1.0, MAX_ZOOM);
+    pub fn go_to_strand(&mut self, radius: f32) {
+        self.wanted = (Self::whole(self.arena) / (radius * 2.6)).clamp(1.0, self.closest());
         self.anchor = None;
         self.follow = true;
     }
@@ -99,7 +114,7 @@ impl Zoom {
     }
 
     fn scale(&mut self, factor: f32, anchor: Vec2) {
-        self.wanted = (self.wanted * factor).clamp(1.0, MAX_ZOOM);
+        self.wanted = (self.wanted * factor).clamp(1.0, self.closest());
         self.anchor = Some(anchor);
     }
 }
@@ -237,7 +252,7 @@ pub fn toggle(lab: &Lab, zoom: &mut Zoom) {
     if zoom.is_close() {
         zoom.go_back();
     } else if let Some(life) = lab.selected.and_then(|id| lab.world.get(id)) {
-        zoom.go_to_strand(lab.world.params().arena, life.traits.radius);
+        zoom.go_to_strand(life.traits.radius);
     }
 }
 
@@ -245,6 +260,8 @@ pub fn toggle(lab: &Lab, zoom: &mut Zoom) {
 fn ease(time: Res<Time<Real>>, lab: Res<Lab>, mut zoom: ResMut<Zoom>) {
     let zoom = &mut *zoom;
     let dt = time.delta_secs();
+    zoom.arena = lab.world.params().arena;
+    zoom.wanted = zoom.wanted.min(zoom.closest());
     let before = zoom.now;
     zoom.now *= (zoom.wanted / zoom.now).powf(1.0 - (-7.0 * dt).exp());
     if (zoom.now / zoom.wanted - 1.0).abs() < 1e-3 {
@@ -282,6 +299,11 @@ fn aim(
         transform.translation.y = zoom.center.y;
         if let Projection::Orthographic(projection) = &mut *projection {
             projection.scale = 1.0 / zoom.now;
+            let side = Zoom::whole(zoom.arena);
+            projection.scaling_mode = ScalingMode::AutoMin {
+                min_width: side,
+                min_height: side,
+            };
         }
     }
 }
@@ -313,7 +335,7 @@ mod tests {
     #[test]
     fn the_strand_fills_the_view() {
         let mut zoom = Zoom::default();
-        zoom.go_to_strand(900.0, 10.0);
+        zoom.go_to_strand(10.0);
         assert!(zoom.is_close());
         assert!(zoom.wanted <= MAX_ZOOM);
         zoom.go_back();
