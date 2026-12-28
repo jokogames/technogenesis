@@ -86,7 +86,7 @@ fn shoot(commands: &mut Commands, folder: &std::path::Path, name: &str) {
                 TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
             );
             let mut bytes = format!("P6\n{} {}\n255\n", size.width, size.height).into_bytes();
-            for pixel in image.data.as_deref().unwrap_or_default().chunks_exact(4) {
+            for pixel in image.data.as_deref().unwrap_or_default().as_chunks::<4>().0 {
                 let [r, b] = if blue_first { [2, 0] } else { [0, 2] };
                 bytes.extend([pixel[r], pixel[1], pixel[b]]);
             }
