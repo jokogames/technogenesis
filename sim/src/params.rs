@@ -165,7 +165,7 @@ impl Knob {
             Knob::Power => "Énergie de l'eau",
             Knob::Thickness => "Épaisseur de l'eau",
             Knob::Atoms => "Atomes dans l'eau",
-            Knob::Springs => "Atomes neufs par seconde",
+            Knob::Springs => "Atomes neufs par s",
             Knob::MaxAtoms => "Atomes max",
             Knob::InitialPopulation => "Population de départ",
             Knob::MaxPopulation => "Population max",
