@@ -1,7 +1,7 @@
 //! The command line: how many labs, for how long, and any of the lab's settings by name.
 
-use technogenesis_sim::{Knob, Params};
 use std::fmt;
+use technogenesis_sim::{Knob, Params};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {

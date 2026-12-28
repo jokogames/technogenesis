@@ -5,8 +5,6 @@
 
 use crate::lab::{Lab, LabEvent};
 use crate::zoom::Zoom;
-use technogenesis_sim::water::ATOM_LIFETIME;
-use technogenesis_sim::{ATOMS_PER_INSTRUCTION, Atom, Event, Fate, LifeForm, Ray};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gizmos::config::{DefaultGizmoConfigGroup, GizmoConfigStore, GizmoLineJoint};
@@ -14,6 +12,8 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
 use std::f32::consts::TAU;
+use technogenesis_sim::water::ATOM_LIFETIME;
+use technogenesis_sim::{ATOMS_PER_INSTRUCTION, Atom, Event, Fate, LifeForm, Ray};
 
 /// The water inside the square.
 const WATER: Color = Color::srgb(0.014, 0.034, 0.05);

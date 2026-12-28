@@ -8,12 +8,12 @@
 
 mod args;
 
-use technogenesis_sim::{Census, INSTRUCTION_COUNT, Instruction, Params, Totals, World};
 use args::Options;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
+use technogenesis_sim::{Census, INSTRUCTION_COUNT, Instruction, Params, Totals, World};
 use tokio::sync::mpsc;
 
 /// Where a lab stands, sent as it runs.

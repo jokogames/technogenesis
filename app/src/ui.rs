@@ -5,9 +5,11 @@ use crate::lab::{Blocks, Lab, SPEEDS};
 use crate::lang::{self, t};
 use crate::view::atom_color;
 use crate::zoom::{self, Zoom};
-use technogenesis_sim::{ATOMS_PER_INSTRUCTION, Fate, Instruction, Knob, LifeForm, MAX_INSTRUCTIONS, Op};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
+use technogenesis_sim::{
+    ATOMS_PER_INSTRUCTION, Fate, Instruction, Knob, LifeForm, MAX_INSTRUCTIONS, Op,
+};
 
 const PANEL: Color = Color::srgba(0.025, 0.055, 0.075, 0.86);
 const PANEL_BORDER: Color = Color::srgba(0.35, 0.6, 0.7, 0.3);

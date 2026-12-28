@@ -1,8 +1,8 @@
 //! The lab as the app holds it: the simulation, how fast its time goes, and which life form is
 //! being looked at. Nothing here steers a life form: a click only picks one to inspect.
 
-use technogenesis_sim::{Event, LifeId, Params, STEP, World};
 use bevy::prelude::*;
+use technogenesis_sim::{Event, LifeId, Params, STEP, World};
 
 /// How many times faster than real time the lab can run.
 pub const SPEEDS: [f32; 9] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
