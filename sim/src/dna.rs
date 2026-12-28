@@ -1,26 +1,27 @@
-//! The DNA of a life form: 64 bases (A, C, G, T), read four at a time as 16 genes.
-//!
-//! A gene's four bases are a number in base 4, from AAAA (0) to TTTT (255), the first base the
-//! heaviest. So where a mutation lands matters: on a gene's last base it nudges the trait, on its
-//! first it can swing it from one end to the other.
+//! The DNA of a life form: a line of atoms (A, C, G, T), read three by three as the instructions
+//! of `code`. Its length varies from one life form to another, and what surrounds it can swap an
+//! atom or tear one out: the hole it leaves makes its instruction unreadable until another atom,
+//! not always the same one, takes the place.
 
+use crate::code::{ATOMS_PER_INSTRUCTION, INSTRUCTION_COUNT, Op};
 use crate::rng::Rng;
 use std::fmt;
 
-pub const GENE_COUNT: usize = 16;
-pub const BASES_PER_GENE: usize = 4;
-pub const BASE_COUNT: usize = GENE_COUNT * BASES_PER_GENE;
+/// A strand holds between this many instructions...
+pub const MIN_INSTRUCTIONS: usize = 6;
+/// ...and this many.
+pub const MAX_INSTRUCTIONS: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Base {
+pub enum Atom {
     A,
     C,
     G,
     T,
 }
 
-impl Base {
-    pub const ALL: [Base; 4] = [Base::A, Base::C, Base::G, Base::T];
+impl Atom {
+    pub const ALL: [Atom; 4] = [Atom::A, Atom::C, Atom::G, Atom::T];
 
     pub fn from_index(index: usize) -> Self {
         Self::ALL[index % 4]
@@ -32,10 +33,10 @@ impl Base {
 
     pub fn letter(self) -> char {
         match self {
-            Base::A => 'A',
-            Base::C => 'C',
-            Base::G => 'G',
-            Base::T => 'T',
+            Atom::A => 'A',
+            Atom::C => 'C',
+            Atom::G => 'G',
+            Atom::T => 'T',
         }
     }
 
@@ -43,184 +44,169 @@ impl Base {
         Self::from_index(rng.below(4))
     }
 
-    /// Any base but this one.
+    /// Any atom but this one.
     pub fn other(self, rng: &mut Rng) -> Self {
         Self::from_index(self.index() + 1 + rng.below(3))
     }
 }
 
-/// What each gene shapes, in the order they sit on the strand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Gene {
-    Size,
-    Lobes,
-    LobeDepth,
-    Irregularity,
-    Membrane,
-    Repair,
-    Hue,
-    Vividness,
-    Drift,
-    Wander,
-    Pulse,
-    Nucleus,
-    Fertility,
-    Stability,
-    Lifespan,
-    Spin,
-}
-
-impl Gene {
-    pub const ALL: [Gene; GENE_COUNT] = [
-        Gene::Size,
-        Gene::Lobes,
-        Gene::LobeDepth,
-        Gene::Irregularity,
-        Gene::Membrane,
-        Gene::Repair,
-        Gene::Hue,
-        Gene::Vividness,
-        Gene::Drift,
-        Gene::Wander,
-        Gene::Pulse,
-        Gene::Nucleus,
-        Gene::Fertility,
-        Gene::Stability,
-        Gene::Lifespan,
-        Gene::Spin,
-    ];
-
-    pub fn index(self) -> usize {
-        self as usize
-    }
-
-    /// The gene's name in the lab, in French like the rest of the interface.
-    pub fn label(self) -> &'static str {
-        match self {
-            Gene::Size => "Taille",
-            Gene::Lobes => "Lobes",
-            Gene::LobeDepth => "Relief",
-            Gene::Irregularity => "Irrégularité",
-            Gene::Membrane => "Membrane",
-            Gene::Repair => "Réparation",
-            Gene::Hue => "Teinte",
-            Gene::Vividness => "Éclat",
-            Gene::Drift => "Dérive",
-            Gene::Wander => "Errance",
-            Gene::Pulse => "Pulsation",
-            Gene::Nucleus => "Noyau",
-            Gene::Fertility => "Fertilité",
-            Gene::Stability => "Stabilité",
-            Gene::Lifespan => "Longévité",
-            Gene::Spin => "Rotation",
-        }
-    }
-
-    /// The gene's name in English.
-    pub fn label_en(self) -> &'static str {
-        match self {
-            Gene::Size => "Size",
-            Gene::Lobes => "Lobes",
-            Gene::LobeDepth => "Relief",
-            Gene::Irregularity => "Irregularity",
-            Gene::Membrane => "Membrane",
-            Gene::Repair => "Repair",
-            Gene::Hue => "Hue",
-            Gene::Vividness => "Vividness",
-            Gene::Drift => "Drift",
-            Gene::Wander => "Wander",
-            Gene::Pulse => "Pulse",
-            Gene::Nucleus => "Nucleus",
-            Gene::Fertility => "Fertility",
-            Gene::Stability => "Stability",
-            Gene::Lifespan => "Lifespan",
-            Gene::Spin => "Spin",
-        }
-    }
-}
+/// A place on the strand: an atom, or the hole one left.
+pub type Site = Option<Atom>;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Dna {
-    bases: [Base; BASE_COUNT],
+    /// Always whole instructions, `MIN_INSTRUCTIONS` to `MAX_INSTRUCTIONS` of them.
+    sites: Vec<Site>,
 }
 
 impl Dna {
-    pub fn from_bases(bases: [Base; BASE_COUNT]) -> Self {
-        Self { bases }
-    }
-
+    /// A strand of the first life forms: 12 to 24 instructions drawn at random.
     pub fn random(rng: &mut Rng) -> Self {
+        let instructions = 12 + rng.below(13);
         Self {
-            bases: std::array::from_fn(|_| Base::random(rng)),
+            sites: (0..instructions * ATOMS_PER_INSTRUCTION)
+                .map(|_| Some(Atom::random(rng)))
+                .collect(),
         }
     }
 
-    pub fn bases(&self) -> &[Base; BASE_COUNT] {
-        &self.bases
+    /// Reads a strand as `Display` writes it: letters, `-` for a hole, spaces ignored. `None` for
+    /// anything else, or a length no strand has.
+    pub fn parse(text: &str) -> Option<Self> {
+        let sites = text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| match c {
+                'A' => Some(Some(Atom::A)),
+                'C' => Some(Some(Atom::C)),
+                'G' => Some(Some(Atom::G)),
+                'T' => Some(Some(Atom::T)),
+                '-' => Some(None),
+                _ => None,
+            })
+            .collect::<Option<Vec<Site>>>()?;
+        let whole = sites.len().is_multiple_of(ATOMS_PER_INSTRUCTION);
+        let instructions = sites.len() / ATOMS_PER_INSTRUCTION;
+        (whole && (MIN_INSTRUCTIONS..=MAX_INSTRUCTIONS).contains(&instructions))
+            .then_some(Self { sites })
     }
 
-    pub fn gene_bases(&self, gene: Gene) -> &[Base] {
-        let start = gene.index() * BASES_PER_GENE;
-        &self.bases[start..start + BASES_PER_GENE]
+    pub fn sites(&self) -> &[Site] {
+        &self.sites
     }
 
-    /// The gene as a number from 0 (AAAA) to 255 (TTTT).
-    pub fn raw(&self, gene: Gene) -> u8 {
-        self.gene_bases(gene)
-            .iter()
-            .fold(0u8, |value, base| (value << 2) | base.index() as u8)
+    /// How many instructions long the strand is.
+    pub fn instructions(&self) -> usize {
+        self.sites.len() / ATOMS_PER_INSTRUCTION
     }
 
-    /// The gene from 0 to 1.
-    pub fn value(&self, gene: Gene) -> f32 {
-        f32::from(self.raw(gene)) / 255.0
+    /// The three places of an instruction.
+    pub fn triplet(&self, at: usize) -> &[Site] {
+        &self.sites[at * ATOMS_PER_INSTRUCTION..(at + 1) * ATOMS_PER_INSTRUCTION]
     }
 
-    /// Swaps one base, anywhere, for another; returns where.
-    pub fn mutate_point(&mut self, rng: &mut Rng) -> usize {
-        let at = rng.below(BASE_COUNT);
-        self.bases[at] = self.bases[at].other(rng);
-        at
+    /// The instruction at this place, `None` when a hole makes it unreadable.
+    pub fn read(&self, at: usize) -> Option<Op> {
+        match self.triplet(at) {
+            &[Some(a), Some(b), Some(c)] => Some(Op::read([a, b, c])),
+            _ => None,
+        }
     }
 
-    /// A copy in which each base has `error_rate` chances of coming out as another one; returns
-    /// it and how many bases changed.
+    /// How many times each instruction is on the strand.
+    pub fn tally(&self) -> [u32; INSTRUCTION_COUNT] {
+        let mut tally = [0; INSTRUCTION_COUNT];
+        for op in (0..self.instructions()).filter_map(|i| self.read(i)) {
+            tally[op.instruction.index()] += 1;
+        }
+        tally
+    }
+
+    /// How many of each atom, in the order of `Atom::ALL`.
+    pub fn composition(&self) -> [u32; 4] {
+        let mut count = [0; 4];
+        for atom in self.sites.iter().flatten() {
+            count[atom.index()] += 1;
+        }
+        count
+    }
+
+    pub fn holes(&self) -> usize {
+        self.sites.iter().filter(|s| s.is_none()).count()
+    }
+
+    /// Swaps the atom at this place for another; false on a hole.
+    pub fn swap(&mut self, at: usize, rng: &mut Rng) -> bool {
+        match &mut self.sites[at] {
+            Some(atom) => {
+                *atom = atom.other(rng);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Tears the atom out of this place, leaving a hole.
+    pub fn tear(&mut self, at: usize) -> Option<Atom> {
+        self.sites[at].take()
+    }
+
+    /// Puts an atom in a hole; false when the place is taken.
+    pub fn fill(&mut self, at: usize, atom: Atom) -> bool {
+        let empty = self.sites[at].is_none();
+        if empty {
+            self.sites[at] = Some(atom);
+        }
+        empty
+    }
+
+    /// A copy in which each atom has `error_rate` chances of coming out as another one, and each
+    /// hole is filled at random; returns it and how many places changed.
     pub fn copy_with_errors(&self, error_rate: f32, rng: &mut Rng) -> (Dna, u32) {
         let mut copy = self.clone();
         let mut errors = 0;
-        for base in &mut copy.bases {
-            if rng.chance(error_rate) {
-                *base = base.other(rng);
-                errors += 1;
-            }
+        for site in &mut copy.sites {
+            let copied = match *site {
+                Some(atom) if !rng.chance(error_rate) => atom,
+                Some(atom) => {
+                    errors += 1;
+                    atom.other(rng)
+                }
+                None => {
+                    errors += 1;
+                    Atom::random(rng)
+                }
+            };
+            *site = Some(copied);
         }
         (copy, errors)
     }
 
-    /// How many bases differ from another strand.
-    pub fn distance(&self, other: &Dna) -> usize {
-        self.bases
-            .iter()
-            .zip(other.bases.iter())
-            .filter(|(a, b)| a != b)
-            .count()
+    /// How different two codes are, from 0 (the same instructions, in any order) to 1 (none in
+    /// common).
+    pub fn difference(&self, other: &Dna) -> f32 {
+        let (a, b) = (self.tally(), other.tally());
+        let total: u32 = a.iter().chain(&b).sum();
+        let apart: u32 = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).sum();
+        apart as f32 / total.max(1) as f32
     }
 
     /// A number that stays the same for the same strand, to seed what a life form draws.
     pub fn fingerprint(&self) -> u64 {
-        self.bases.iter().fold(0xcbf2_9ce4_8422_2325, |hash, base| {
-            (hash ^ base.index() as u64).wrapping_mul(0x0100_0000_01b3)
+        self.sites.iter().fold(0xcbf2_9ce4_8422_2325, |hash, site| {
+            let value = site.map_or(4, |atom| atom.index() as u64);
+            (hash ^ value).wrapping_mul(0x0100_0000_01b3)
         })
     }
 }
 
 impl fmt::Display for Dna {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, base) in self.bases.iter().enumerate() {
-            if i > 0 && i % BASES_PER_GENE == 0 {
+        for (i, site) in self.sites.iter().enumerate() {
+            if i > 0 && i % ATOMS_PER_INSTRUCTION == 0 {
                 write!(f, " ")?;
             }
-            write!(f, "{}", base.letter())?;
+            write!(f, "{}", site.map_or('-', Atom::letter))?;
         }
         Ok(())
     }
@@ -235,136 +221,146 @@ impl fmt::Debug for Dna {
 /// What happened while two strands were fused, for the lab to tell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FusionNotes {
-    /// Bases miscopied before the strands met.
+    /// Atoms miscopied before the strands met.
     pub copy_errors: u32,
     /// Where the child's strand switches from one parent to the other.
     pub crossovers: u32,
-    /// Genes made of both parents' bases mixed.
-    pub blended: u32,
-    /// Genes overwritten by a copy of their neighbor.
+    /// Instructions written twice in a row.
     pub duplicated: u32,
-    /// Genes whose bases came out reversed.
+    /// Instructions lost.
+    pub deleted: u32,
+    /// Instructions whose atoms came out reversed.
     pub inverted: u32,
 }
 
-const BLEND_CHANCE: f32 = 0.12;
-const DUPLICATION_CHANCE: f32 = 0.04;
+const DUPLICATION_CHANCE: f32 = 0.08;
+const DELETION_CHANCE: f32 = 0.08;
 const INVERSION_CHANCE: f32 = 0.03;
 
 /// The child of two life forms that touched: both strands are copied (with errors), then crossed
-/// over at one to three places, then a few genes are blended base by base, and rarely one is
-/// duplicated over its neighbor or reversed.
+/// over at one to three places, and rarely a few instructions are written twice, lost, or one is
+/// reversed. Past the end of the shorter strand, the child follows the parent it was on.
 pub fn fuse(a: &Dna, b: &Dna, copy_error: f32, rng: &mut Rng) -> (Dna, FusionNotes) {
     let mut notes = FusionNotes::default();
     let (copy_a, errors_a) = a.copy_with_errors(copy_error, rng);
     let (copy_b, errors_b) = b.copy_with_errors(copy_error, rng);
     notes.copy_errors = errors_a + errors_b;
 
+    let shared = copy_a.sites.len().min(copy_b.sites.len());
     let mut cuts: Vec<usize> = (0..1 + rng.below(3))
-        .map(|_| 1 + rng.below(BASE_COUNT - 1))
+        .map(|_| 1 + rng.below(shared - 1))
         .collect();
     cuts.sort_unstable();
     cuts.dedup();
     notes.crossovers = cuts.len() as u32;
 
-    let mut from_a = rng.chance(0.5);
-    let mut next_cut = cuts.iter().peekable();
-    let mut bases = [Base::A; BASE_COUNT];
-    for (i, base) in bases.iter_mut().enumerate() {
-        if next_cut.next_if(|&&cut| cut == i).is_some() {
-            from_a = !from_a;
-        }
-        *base = if from_a {
-            copy_a.bases[i]
-        } else {
-            copy_b.bases[i]
-        };
+    let (mut from, mut to) = if rng.chance(0.5) {
+        (&copy_a, &copy_b)
+    } else {
+        (&copy_b, &copy_a)
+    };
+    let mut sites = Vec::with_capacity(copy_a.sites.len().max(copy_b.sites.len()));
+    for cut in cuts {
+        sites.extend_from_slice(&from.sites[sites.len()..cut]);
+        std::mem::swap(&mut from, &mut to);
     }
+    sites.extend_from_slice(&from.sites[sites.len()..]);
 
-    for gene in 0..GENE_COUNT {
-        if rng.chance(BLEND_CHANCE) {
-            notes.blended += 1;
-            for i in gene * BASES_PER_GENE..(gene + 1) * BASES_PER_GENE {
-                bases[i] = if rng.chance(0.5) {
-                    copy_a.bases[i]
-                } else {
-                    copy_b.bases[i]
-                };
-            }
-        }
-    }
-
+    let length = |sites: &Vec<Site>| sites.len() / ATOMS_PER_INSTRUCTION;
     if rng.chance(DUPLICATION_CHANCE) {
-        notes.duplicated += 1;
-        let target = rng.below(GENE_COUNT);
-        let source = if target == 0 || (target + 1 < GENE_COUNT && rng.chance(0.5)) {
-            target + 1
-        } else {
-            target - 1
-        };
-        let (t, s) = (target * BASES_PER_GENE, source * BASES_PER_GENE);
-        for k in 0..BASES_PER_GENE {
-            bases[t + k] = bases[s + k];
-        }
+        let count = (1 + rng.below(4)).min(MAX_INSTRUCTIONS - length(&sites));
+        let start = rng.below(length(&sites) - count + 1) * ATOMS_PER_INSTRUCTION;
+        let end = start + count * ATOMS_PER_INSTRUCTION;
+        let run = sites[start..end].to_vec();
+        sites.splice(end..end, run);
+        notes.duplicated = count as u32;
     }
-
+    if rng.chance(DELETION_CHANCE) {
+        let count = (1 + rng.below(4)).min(length(&sites) - MIN_INSTRUCTIONS);
+        let start = rng.below(length(&sites) - count + 1) * ATOMS_PER_INSTRUCTION;
+        sites.drain(start..start + count * ATOMS_PER_INSTRUCTION);
+        notes.deleted = count as u32;
+    }
     if rng.chance(INVERSION_CHANCE) {
-        notes.inverted += 1;
-        let start = rng.below(GENE_COUNT) * BASES_PER_GENE;
-        bases[start..start + BASES_PER_GENE].reverse();
+        let start = rng.below(length(&sites)) * ATOMS_PER_INSTRUCTION;
+        sites[start..start + ATOMS_PER_INSTRUCTION].reverse();
+        notes.inverted = 1;
     }
 
-    (Dna::from_bases(bases), notes)
+    (Dna { sites }, notes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::code::Instruction;
 
     fn strand(text: &str) -> Dna {
-        let bases: Vec<Base> = text
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .map(|c| match c {
-                'A' => Base::A,
-                'C' => Base::C,
-                'G' => Base::G,
-                _ => Base::T,
-            })
+        Dna::parse(text).expect("a strand")
+    }
+
+    fn places_apart(a: &Dna, b: &Dna) -> usize {
+        a.sites.iter().zip(&b.sites).filter(|(x, y)| x != y).count()
+    }
+
+    #[test]
+    fn a_strand_reads_as_instructions() {
+        let dna = strand("TAG GCA AAT CTC TGA CAG GAA CCC AAA");
+        let code: Vec<(Instruction, u8)> = (0..dna.instructions())
+            .map(|i| dna.read(i).expect("readable"))
+            .map(|op| (op.instruction, op.strength))
             .collect();
-        let mut array = [Base::A; BASE_COUNT];
-        array.copy_from_slice(&bases);
-        Dna::from_bases(array)
+        assert_eq!(
+            code,
+            [
+                (Instruction::IfLight, 3),
+                (Instruction::FleeLight, 1),
+                (Instruction::Swim, 4),
+                (Instruction::Curl, 2),
+                (Instruction::IfHurt, 1),
+                (Instruction::Mend, 3),
+                (Instruction::FaceOther, 1),
+                (Instruction::Open, 2),
+                (Instruction::Swim, 1),
+            ]
+        );
     }
 
     #[test]
-    fn genes_read_in_base_four() {
-        let dna = strand(&format!("AAAA TTTT CAAA AAAT {}", "ACGT ".repeat(12)));
-        assert_eq!(dna.raw(Gene::Size), 0);
-        assert_eq!(dna.raw(Gene::Lobes), 255);
-        assert_eq!(dna.raw(Gene::LobeDepth), 64);
-        assert_eq!(dna.raw(Gene::Irregularity), 3);
-        assert_eq!(dna.raw(Gene::Membrane), 0b00_01_10_11);
-        assert_eq!(dna.value(Gene::Lobes), 1.0);
+    fn text_goes_both_ways() {
+        let text = "TAG G-A AAT CTC TGA CAG";
+        assert_eq!(strand(text).to_string(), text);
+        assert_eq!(Dna::parse("AAA AAA"), None, "too short");
+        assert_eq!(Dna::parse(&"A".repeat(19)), None, "not whole");
+        assert_eq!(Dna::parse(&"AAX".repeat(8)), None);
     }
 
     #[test]
-    fn display_groups_genes() {
-        let dna = strand(&"ACGT".repeat(GENE_COUNT));
-        let text = dna.to_string();
-        assert!(text.starts_with("ACGT ACGT"));
-        assert_eq!(text.len(), BASE_COUNT + GENE_COUNT - 1);
+    fn a_hole_hides_its_instruction_until_filled() {
+        let mut dna = strand(&"AAA".repeat(8));
+        assert_eq!(dna.tear(4), Some(Atom::A));
+        assert_eq!(dna.tear(4), None);
+        assert_eq!(dna.holes(), 1);
+        assert_eq!(dna.read(1), None);
+        assert!(dna.read(0).is_some() && dna.read(2).is_some());
+        assert!(dna.fill(4, Atom::T));
+        assert!(!dna.fill(4, Atom::C));
+        assert_eq!(
+            dna.read(1).map(|op| op.instruction),
+            Some(Instruction::Brake),
+            "another atom, another instruction"
+        );
     }
 
     #[test]
-    fn point_mutation_changes_one_base() {
+    fn a_swap_changes_one_atom() {
         let mut rng = Rng::new(3);
         for _ in 0..200 {
             let before = Dna::random(&mut rng);
             let mut after = before.clone();
-            let at = after.mutate_point(&mut rng);
-            assert_eq!(before.distance(&after), 1);
-            assert_ne!(before.bases()[at], after.bases()[at]);
+            let at = rng.below(before.sites().len());
+            assert!(after.swap(at, &mut rng));
+            assert_eq!(places_apart(&before, &after), 1);
         }
     }
 
@@ -373,14 +369,24 @@ mod tests {
         let mut rng = Rng::new(4);
         let dna = Dna::random(&mut rng);
         let (exact, errors) = dna.copy_with_errors(0.0, &mut rng);
-        assert_eq!((exact.distance(&dna), errors), (0, 0));
+        assert_eq!((places_apart(&exact, &dna), errors), (0, 0));
         let (changed, errors) = dna.copy_with_errors(1.0, &mut rng);
-        assert_eq!(changed.distance(&dna), BASE_COUNT);
-        assert_eq!(errors as usize, BASE_COUNT);
+        assert_eq!(places_apart(&changed, &dna), dna.sites().len());
+        assert_eq!(errors as usize, dna.sites().len());
     }
 
     #[test]
-    fn fusion_takes_each_base_from_a_parent() {
+    fn a_copy_has_no_hole() {
+        let mut rng = Rng::new(9);
+        let mut dna = Dna::random(&mut rng);
+        dna.tear(3);
+        dna.tear(10);
+        let (copy, errors) = dna.copy_with_errors(0.0, &mut rng);
+        assert_eq!((copy.holes(), errors), (0, 2));
+    }
+
+    #[test]
+    fn fusion_takes_each_atom_from_a_parent() {
         let mut rng = Rng::new(5);
         let mut checked = 0;
         for _ in 0..300 {
@@ -389,11 +395,12 @@ mod tests {
             let (child, notes) = fuse(&a, &b, 0.0, &mut rng);
             assert!((1..=3).contains(&notes.crossovers));
             assert_eq!(notes.copy_errors, 0);
-            if notes.duplicated == 0 && notes.inverted == 0 {
+            if notes.duplicated + notes.deleted + notes.inverted == 0 {
                 checked += 1;
-                for i in 0..BASE_COUNT {
-                    let base = child.bases()[i];
-                    assert!(base == a.bases()[i] || base == b.bases()[i]);
+                let length = child.sites().len();
+                assert!(length == a.sites().len() || length == b.sites().len());
+                for (i, site) in child.sites().iter().enumerate() {
+                    assert!(Some(site) == a.sites().get(i) || Some(site) == b.sites().get(i));
                 }
             }
         }
@@ -403,12 +410,35 @@ mod tests {
     #[test]
     fn fusion_mixes_both_parents() {
         let mut rng = Rng::new(6);
-        let a = strand(&"AAAA".repeat(GENE_COUNT));
-        let b = strand(&"TTTT".repeat(GENE_COUNT));
+        let a = strand(&"AAA".repeat(16));
+        let b = strand(&"TTT".repeat(16));
         for _ in 0..100 {
-            let (child, _) = fuse(&a, &b, 0.0, &mut rng);
-            assert!(child.distance(&a) > 0 && child.distance(&b) > 0);
+            let [from_a, _, _, from_b] = fuse(&a, &b, 0.0, &mut rng).0.composition();
+            // A deletion can take one parent's few atoms away, never both parents'.
+            assert!(from_a + from_b >= 36);
         }
+    }
+
+    #[test]
+    fn lengths_vary_within_bounds() {
+        let mut rng = Rng::new(7);
+        let mut dna = Dna::random(&mut rng);
+        let mut lengths = std::collections::HashSet::new();
+        for _ in 0..5_000 {
+            dna = fuse(&dna, &dna, 0.0, &mut rng).0;
+            assert!(dna.sites().len().is_multiple_of(ATOMS_PER_INSTRUCTION));
+            assert!((MIN_INSTRUCTIONS..=MAX_INSTRUCTIONS).contains(&dna.instructions()));
+            lengths.insert(dna.instructions());
+        }
+        assert!(lengths.len() > 10);
+    }
+
+    #[test]
+    fn difference_compares_the_codes() {
+        let a = strand(&"AAA".repeat(8));
+        let b = strand(&"TTT".repeat(12));
+        assert_eq!(a.difference(&a), 0.0);
+        assert_eq!(a.difference(&b), 1.0);
     }
 
     #[test]
@@ -417,7 +447,7 @@ mod tests {
         let a = Dna::random(&mut rng);
         let mut b = a.clone();
         assert_eq!(a.fingerprint(), b.fingerprint());
-        b.mutate_point(&mut rng);
+        b.tear(0);
         assert_ne!(a.fingerprint(), b.fingerprint());
     }
 }

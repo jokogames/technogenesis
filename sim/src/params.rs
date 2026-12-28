@@ -11,7 +11,7 @@ pub struct Params {
     pub arena: f32,
     /// No fusion makes a child beyond this many life forms.
     pub max_population: u32,
-    /// Chance for each base to be miscopied when two strands fuse.
+    /// Chance for each atom to be miscopied when two strands fuse.
     pub copy_error: f32,
     /// Multiplies every life form's rest between fusions.
     pub fusion_rest: f32,
@@ -19,13 +19,15 @@ pub struct Params {
     pub drift: f32,
     /// Multiplies every life form's lifespan.
     pub lifespan: f32,
+    /// Multiplies the warmth of the warm spots: strands are read faster there, and lose atoms.
+    pub warmth: f32,
     /// Rays per second, on average.
     pub ray_rate: f32,
     /// Mean width of a ray, in lab units.
     pub ray_width: f32,
     /// Mean membrane a ray wears away per second, at its brightest.
     pub ray_strength: f32,
-    /// Mutations a ray of strength 100 causes per second of exposure, before stability.
+    /// Atoms a ray of strength 100 harms per second on a strand all inside it, before stability.
     pub ray_mutagen: f32,
     /// Mean seconds a ray shines.
     pub ray_duration: f32,
@@ -42,11 +44,12 @@ impl Default for Params {
             fusion_rest: 1.0,
             drift: 1.0,
             lifespan: 1.0,
+            warmth: 1.0,
             ray_rate: 0.4,
             ray_width: 36.0,
-            ray_strength: 70.0,
-            ray_mutagen: 0.6,
-            ray_duration: 0.8,
+            ray_strength: 45.0,
+            ray_mutagen: 1.5,
+            ray_duration: 1.6,
         }
     }
 }
@@ -60,6 +63,7 @@ pub enum Knob {
     FusionRest,
     Drift,
     Lifespan,
+    Warmth,
     RayRate,
     RayWidth,
     RayStrength,
@@ -68,13 +72,14 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 11] = [
+    pub const ALL: [Knob; 12] = [
         Knob::InitialPopulation,
         Knob::MaxPopulation,
         Knob::CopyError,
         Knob::FusionRest,
         Knob::Drift,
         Knob::Lifespan,
+        Knob::Warmth,
         Knob::RayRate,
         Knob::RayWidth,
         Knob::RayStrength,
@@ -88,8 +93,9 @@ impl Knob {
             Knob::MaxPopulation => "Population max",
             Knob::CopyError => "Erreurs de copie",
             Knob::FusionRest => "Repos entre fusions",
-            Knob::Drift => "Vitesse de dérive",
+            Knob::Drift => "Vitesse de nage",
             Knob::Lifespan => "Durée de vie",
+            Knob::Warmth => "Chaleur de l'eau",
             Knob::RayRate => "Rayons par seconde",
             Knob::RayWidth => "Largeur des rayons",
             Knob::RayStrength => "Force des rayons",
@@ -105,8 +111,9 @@ impl Knob {
             Knob::MaxPopulation => "Max population",
             Knob::CopyError => "Copy errors",
             Knob::FusionRest => "Rest between fusions",
-            Knob::Drift => "Drift speed",
+            Knob::Drift => "Swimming speed",
             Knob::Lifespan => "Lifespan",
+            Knob::Warmth => "Water warmth",
             Knob::RayRate => "Rays per second",
             Knob::RayWidth => "Ray width",
             Knob::RayStrength => "Ray strength",
@@ -124,6 +131,7 @@ impl Knob {
             Knob::FusionRest => (0.1, 5.0, 0.1),
             Knob::Drift => (0.0, 4.0, 0.1),
             Knob::Lifespan => (0.2, 5.0, 0.1),
+            Knob::Warmth => (0.0, 4.0, 0.1),
             Knob::RayRate => (0.0, 10.0, 0.1),
             Knob::RayWidth => (4.0, 300.0, 4.0),
             Knob::RayStrength => (0.0, 500.0, 10.0),
@@ -145,6 +153,7 @@ impl Knob {
             Knob::FusionRest => params.fusion_rest,
             Knob::Drift => params.drift,
             Knob::Lifespan => params.lifespan,
+            Knob::Warmth => params.warmth,
             Knob::RayRate => params.ray_rate,
             Knob::RayWidth => params.ray_width,
             Knob::RayStrength => params.ray_strength,
@@ -164,6 +173,7 @@ impl Knob {
             Knob::FusionRest => params.fusion_rest = value,
             Knob::Drift => params.drift = value,
             Knob::Lifespan => params.lifespan = value,
+            Knob::Warmth => params.warmth = value,
             Knob::RayRate => params.ray_rate = value,
             Knob::RayWidth => params.ray_width = value,
             Knob::RayStrength => params.ray_strength = value,
@@ -185,7 +195,9 @@ impl Knob {
                 format!("{value:.0}")
             }
             Knob::CopyError => format!("{:.1} %", value * 100.0),
-            Knob::FusionRest | Knob::Drift | Knob::Lifespan => format!("×{value:.1}"),
+            Knob::FusionRest | Knob::Drift | Knob::Lifespan | Knob::Warmth => {
+                format!("×{value:.1}")
+            }
             Knob::RayRate | Knob::RayMutagen => format!("{value:.1}"),
             Knob::RayDuration => format!("{value:.1} s"),
         }
@@ -200,6 +212,7 @@ impl Knob {
             Knob::FusionRest => "fusion-rest",
             Knob::Drift => "drift",
             Knob::Lifespan => "lifespan",
+            Knob::Warmth => "warmth",
             Knob::RayRate => "ray-rate",
             Knob::RayWidth => "ray-width",
             Knob::RayStrength => "ray-strength",

@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "adn"
 path = "src/main.rs"
 
+[features]
+# Saves pictures of the lab, to check how it looks (src/shots.rs).
+shots = []
+
 [dependencies]
 adn-sim.workspace = true
 # Only what the lab uses: meshes built in code, gizmos, bloom, and a bevy_ui panel.

@@ -10,10 +10,13 @@
 
 mod lab;
 pub mod lang;
+#[cfg(feature = "shots")]
+mod shots;
 mod ui;
 mod view;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod window_icon;
+mod zoom;
 
 use bevy::camera::{Hdr, ScalingMode};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -40,15 +43,21 @@ pub fn run() {
             }),
             ..default()
         }))
-        .add_plugins((lab::LabPlugin, view::ViewPlugin, ui::UiPlugin))
+        .add_plugins((
+            lab::LabPlugin,
+            zoom::ZoomPlugin,
+            view::ViewPlugin,
+            ui::UiPlugin,
+        ))
         .add_systems(Startup, setup_camera)
-        .add_systems(First, cap_density)
-        .run();
+        .add_systems(First, cap_density);
+    #[cfg(feature = "shots")]
+    app.add_plugins(shots::ShotsPlugin);
+    app.run();
 }
 
 fn setup_camera(mut commands: Commands, lab: Res<lab::Lab>) {
-    // The whole square in view whatever the window's shape, with a little water around it.
-    let side = lab.world.params().arena * 1.08;
+    let side = zoom::Zoom::whole(lab.world.params().arena);
     commands.spawn((
         Camera2d,
         Hdr,

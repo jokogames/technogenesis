@@ -1,6 +1,8 @@
-//! What a strand of DNA makes: the body and behavior a life form has, all read from its genes.
+//! The body a strand of DNA makes: what the strand is made of gives its size, its color, how tough
+//! it is. What it does is another matter: that is the strand read as instructions (`life`).
 
-use crate::dna::{Dna, Gene};
+use crate::code::{INSTRUCTION_COUNT, Instruction};
+use crate::dna::{Dna, MAX_INSTRUCTIONS, MIN_INSTRUCTIONS};
 use glam::Vec2;
 use std::f32::consts::TAU;
 
@@ -16,23 +18,17 @@ pub struct Traits {
     pub irregularity: f32,
     /// How much a ray must wear the membrane before it ruptures.
     pub membrane: f32,
-    /// How much of the membrane grows back each second.
-    pub repair: f32,
     /// Degrees.
     pub hue: f32,
     /// Color saturation, from 0 to 1.
     pub vividness: f32,
-    /// Swimming speed, in lab units per second.
-    pub drift: f32,
-    /// How quickly the heading wanders, in radians per square root of a second.
-    pub wander: f32,
     /// Breaths per second.
     pub pulse: f32,
-    /// The nucleus' radius, relative to the body's.
-    pub nucleus: f32,
+    /// Instructions read per second in cold water.
+    pub reading: f32,
     /// Seconds to rest after a fusion before the next.
     pub fusion_rest: f32,
-    /// From 0 to 1: how much of a ray's mutations the strand shrugs off.
+    /// From 0 to 1: how much of the harm done to its atoms the strand shrugs off.
     pub stability: f32,
     /// Seconds before the life form fades of old age.
     pub lifespan: f32,
@@ -46,28 +42,54 @@ fn lerp(low: f32, high: f32, t: f32) -> f32 {
     low + (high - low) * t
 }
 
+/// Where a share stands between two bounds random strands seldom leave, from 0 to 1.
+fn between(low: f32, high: f32, share: f32) -> f32 {
+    ((share - low) / (high - low)).clamp(0.0, 1.0)
+}
+
 impl Traits {
     pub fn of(dna: &Dna) -> Self {
-        let v = |gene| dna.value(gene);
         let print = dna.fingerprint();
         let phase = |shift: u32| ((print >> shift) & 0xffff) as f32 / 65535.0 * TAU;
+        let [a, c, g, t] = dna.composition().map(|n| n as f32);
+        let atoms = (a + c + g + t).max(1.0);
+        let tally = dna.tally();
+        let count = |i: Instruction| tally[i.index()] as f32;
+        let instructions = dna.instructions() as f32;
+
+        // A long code makes a large body with a strong membrane, but takes long to read and copy.
+        let length = between(
+            MIN_INSTRUCTIONS as f32,
+            MAX_INSTRUCTIONS as f32,
+            instructions,
+        );
+        // C and G hold tight: they resist, but read slowly.
+        let tight = between(0.3, 0.7, (c + g) / atoms);
+        // A and G thicken the membrane, C and T make it last.
+        let thick = between(0.3, 0.7, (a + g) / atoms);
+        // The balance of the atoms, as a direction and how far it leans.
+        let balance = Vec2::new(a - g, c - t) / atoms;
+        let kinds = tally.iter().filter(|&&n| n > 0).count() as f32;
+        let senses: u32 = Instruction::ALL
+            .iter()
+            .filter(|i| i.senses())
+            .map(|i| tally[i.index()])
+            .sum();
+        let turns = count(Instruction::TurnLeft) - count(Instruction::TurnRight);
         Self {
-            radius: lerp(7.0, 20.0, v(Gene::Size)),
-            lobes: (v(Gene::Lobes) * 7.99) as u32,
-            lobe_depth: lerp(0.0, 0.3, v(Gene::LobeDepth)),
-            irregularity: lerp(0.0, 0.16, v(Gene::Irregularity)),
-            membrane: lerp(30.0, 150.0, v(Gene::Membrane)),
-            repair: lerp(0.0, 8.0, v(Gene::Repair)),
-            hue: v(Gene::Hue) * 360.0,
-            vividness: lerp(0.35, 0.95, v(Gene::Vividness)),
-            drift: lerp(5.0, 32.0, v(Gene::Drift)),
-            wander: lerp(0.2, 2.4, v(Gene::Wander)),
-            pulse: lerp(0.15, 2.0, v(Gene::Pulse)),
-            nucleus: lerp(0.2, 0.55, v(Gene::Nucleus)),
-            fusion_rest: lerp(20.0, 5.0, v(Gene::Fertility)),
-            stability: lerp(0.0, 0.85, v(Gene::Stability)),
-            lifespan: lerp(60.0, 220.0, v(Gene::Lifespan)),
-            spin: lerp(-0.8, 0.8, v(Gene::Spin)),
+            radius: lerp(7.0, 20.0, length),
+            lobes: senses.min(7),
+            lobe_depth: lerp(0.05, 0.2, between(0.0, 0.5, senses as f32 / instructions)),
+            irregularity: lerp(0.02, 0.14, kinds / INSTRUCTION_COUNT as f32),
+            membrane: lerp(30.0, 110.0, thick) * lerp(0.6, 2.2, length),
+            hue: balance.to_angle().to_degrees().rem_euclid(360.0),
+            vividness: lerp(0.45, 0.95, between(0.0, 0.3, balance.length())),
+            pulse: lerp(0.2, 1.4, 1.0 - length),
+            reading: lerp(9.0, 5.0, tight),
+            fusion_rest: lerp(9.0, 14.0, length),
+            stability: lerp(0.0, 0.85, tight),
+            lifespan: lerp(220.0, 60.0, thick),
+            spin: (turns * 0.2).clamp(-0.8, 0.8),
             phases: [phase(0), phase(16), phase(32)],
         }
     }
@@ -116,9 +138,10 @@ mod tests {
             let t = Traits::of(&Dna::random(&mut rng));
             assert!((7.0..=20.0).contains(&t.radius));
             assert!(t.lobes <= 7);
-            assert!((30.0..=150.0).contains(&t.membrane));
+            assert!((5.0..=9.0).contains(&t.reading));
+            assert!((18.0..=242.0).contains(&t.membrane));
             assert!((0.0..=360.0).contains(&t.hue));
-            assert!((5.0..=20.0).contains(&t.fusion_rest));
+            assert!((9.0..=14.0).contains(&t.fusion_rest));
             assert!((0.0..=0.85).contains(&t.stability));
             for i in 0..64 {
                 let f = t.outline_factor(i as f32 / 64.0 * TAU, i as f32 * 0.1);

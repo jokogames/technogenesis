@@ -1,5 +1,5 @@
 //! Rays: bands of light that cross the whole lab for a moment, wearing away the membranes they
-//! touch and sometimes changing a base of the DNA beneath.
+//! touch and harming the atoms of the strands beneath.
 
 use crate::params::Params;
 use crate::rng::Rng;

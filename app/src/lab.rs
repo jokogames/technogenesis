@@ -2,7 +2,6 @@
 //! being looked at. Nothing here steers a life form: a click only picks one to inspect.
 
 use adn_sim::{Event, LifeId, Params, STEP, World};
-use bevy::input::touch::Touches;
 use bevy::prelude::*;
 
 /// How many times faster than real time the lab can run.
@@ -80,7 +79,7 @@ impl Plugin for LabPlugin {
             ..Params::default()
         }))
         .add_message::<LabEvent>()
-        .add_systems(Update, (keyboard, pick, advance).chain());
+        .add_systems(Update, (keyboard, advance).chain());
     }
 }
 
@@ -122,44 +121,6 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     }
     if keys.just_pressed(KeyCode::Escape) {
         lab.selected = None;
-    }
-}
-
-/// A click or a touch on the lab picks the life form under it to inspect, or lets go of it.
-fn pick(
-    mouse: Res<ButtonInput<MouseButton>>,
-    touches: Res<Touches>,
-    windows: Query<&Window>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
-    panels: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<Blocks>>,
-    mut lab: ResMut<Lab>,
-) {
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let pressed = if mouse.just_pressed(MouseButton::Left) {
-        window.cursor_position()
-    } else {
-        touches
-            .iter_just_pressed()
-            .next()
-            .map(|touch| touch.position())
-    };
-    let Some(point) = pressed else {
-        return;
-    };
-    let physical = point * window.scale_factor();
-    let on_panel = panels.iter().any(|(node, transform, visible)| {
-        visible.get() && !node.is_empty() && node.contains_point(*transform, physical)
-    });
-    if on_panel {
-        return;
-    }
-    let Ok((camera, camera_transform)) = cameras.single() else {
-        return;
-    };
-    if let Ok(position) = camera.viewport_to_world_2d(camera_transform, point) {
-        lab.selected = lab.world.pick(position);
     }
 }
 

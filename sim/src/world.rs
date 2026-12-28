@@ -3,12 +3,13 @@
 //! It advances in fixed steps, so the same seed and the same settings always grow the same lab
 //! whatever the speed it is watched at.
 
-use crate::dna::{Dna, FusionNotes, GENE_COUNT, Gene, fuse};
-use crate::life::{DISSOLVE_TIME, Dying, Fate, GROWTH_TIME, LifeForm, LifeId};
+use crate::dna::{Atom, Dna, FusionNotes, fuse};
+use crate::life::{Around, DISSOLVE_TIME, Dying, Fate, GROWTH_TIME, LifeForm, LifeId};
 use crate::params::Params;
 use crate::rays::Ray;
 use crate::rng::Rng;
 use crate::traits::Traits;
+use crate::water::Water;
 use glam::Vec2;
 use std::f32::consts::PI;
 
@@ -19,8 +20,21 @@ pub const STEP: f32 = 1.0 / 60.0;
 /// radii, so touching life forms are always in the same cell or neighboring ones.
 const CELL: f32 = 48.0;
 
-/// The standard deviation of a gene spread evenly over its range, which a diversity of 1 means.
-const EVEN_SPREAD: f32 = 0.288_675;
+/// How different two random strands are on average, which a diversity of 1 means.
+const RANDOM_DIFFERENCE: f32 = 0.51;
+
+/// How quickly the water turns life forms about, in radians per square root of a second.
+const JOSTLE: f32 = 0.5;
+/// The rays' mutagenic power is given for a strand of this many atoms; a longer one takes more.
+const RAY_SHARE: f32 = 1.0 / 54.0;
+/// Chance that an atom a ray harms is torn out rather than swapped.
+const TEAR_CHANCE: f32 = 0.4;
+/// Atoms the warmest water shakes out of a strand each second, before stability.
+const WARM_TEARS: f32 = 0.05;
+/// Share of its atoms a dead life form leaves in the water.
+const REMAINS: f32 = 0.35;
+/// Steps between two looks for a loose atom to catch.
+const CATCH_EVERY: u64 = 6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -30,10 +44,23 @@ pub enum Event {
         parents: (LifeId, LifeId),
         notes: FusionNotes,
     },
+    /// A ray swapped an atom of its strand.
     Mutated {
         id: LifeId,
         position: Vec2,
-        base: usize,
+        site: usize,
+    },
+    /// A ray or the warmth tore an atom out of its strand.
+    Torn {
+        id: LifeId,
+        position: Vec2,
+        site: usize,
+    },
+    /// A loose atom took the place of a hole.
+    Filled {
+        id: LifeId,
+        position: Vec2,
+        site: usize,
     },
     Ruptured {
         id: LifeId,
@@ -53,6 +80,8 @@ pub enum Event {
 pub struct Totals {
     pub births: u64,
     pub mutations: u64,
+    pub torn: u64,
+    pub filled: u64,
     pub ruptures: u64,
     pub fadings: u64,
     pub rays: u64,
@@ -64,10 +93,14 @@ pub struct Census {
     pub population: usize,
     pub mean_generation: f32,
     pub max_generation: u32,
-    /// How spread the genes are, from 0 (all strands alike) to about 1 (as spread as random ones).
+    /// How different the codes are, from 0 (all alike) to about 1 (as different as random ones).
     pub diversity: f32,
     pub mean_health: f32,
     pub mean_radius: f32,
+    /// Mean length of the codes, in instructions.
+    pub mean_length: f32,
+    /// Holes in all the strands.
+    pub holes: usize,
 }
 
 pub struct World {
@@ -75,28 +108,36 @@ pub struct World {
     rng: Rng,
     lives: Vec<LifeForm>,
     rays: Vec<Ray>,
+    water: Water,
     time: f64,
+    steps: u64,
     next_id: LifeId,
     next_ray: u64,
     totals: Totals,
     events: Vec<Event>,
     /// Reused from step to step: which life forms are in each cell.
     grid: Vec<Vec<usize>>,
+    /// Reused too: where everyone is, for those who look around.
+    others: Vec<Option<(Vec2, f32)>>,
 }
 
 impl World {
     pub fn new(params: Params) -> Self {
+        let mut rng = Rng::new(params.seed);
         let mut world = Self {
-            rng: Rng::new(params.seed),
+            water: Water::new(params.arena * 0.5, &mut rng),
+            rng,
             params,
             lives: Vec::new(),
             rays: Vec::new(),
             time: 0.0,
+            steps: 0,
             next_id: 1,
             next_ray: 1,
             totals: Totals::default(),
             events: Vec::new(),
             grid: Vec::new(),
+            others: Vec::new(),
         };
         world.populate();
         world
@@ -160,6 +201,10 @@ impl World {
         &self.rays
     }
 
+    pub fn water(&self) -> &Water {
+        &self.water
+    }
+
     pub fn totals(&self) -> Totals {
         self.totals
     }
@@ -214,7 +259,9 @@ impl World {
     pub fn step(&mut self) {
         let dt = STEP;
         self.time += f64::from(dt);
+        self.steps += 1;
         let half = self.half();
+        self.water.step(dt, self.time, half);
 
         if self.rng.chance(self.params.ray_rate * dt) {
             let ray = Ray::random(0, half, &self.params, &mut self.rng);
@@ -231,53 +278,93 @@ impl World {
         self.touch();
     }
 
-    /// Each life form swims, turns, mends and takes what the rays give it.
+    /// Each life form reads its code, moves, and takes what the water and the rays do to it.
     fn live(&mut self, dt: f32, half: f32) {
+        let time = self.time as f32;
+        self.others.clear();
+        self.others.extend(
+            self.lives
+                .iter()
+                .map(|l| l.is_alive().then(|| (l.position, l.radius()))),
+        );
         let Self {
             params,
             rng,
             lives,
             rays,
+            water,
             events,
             totals,
+            others,
+            steps,
             ..
         } = self;
-        for life in lives.iter_mut() {
+        for (me, life) in lives.iter_mut().enumerate() {
             if let Some(dying) = &mut life.dying {
                 dying.elapsed += dt;
                 continue;
             }
             life.age += dt;
             life.rest -= dt;
-            life.heading += rng.signed() * life.traits.wander * dt.sqrt() * 1.5;
-            let speed = life.traits.drift * params.drift;
+            let warmth = water.warmth(life.position) * params.warmth;
+            life.coast(dt);
+            let mut around = Around {
+                me,
+                others,
+                rays,
+                water,
+            };
+            life.read(life.traits.reading * (0.7 + warmth) * dt, &mut around);
+
+            life.heading += rng.signed() * JOSTLE * dt.sqrt() * 1.5;
+            let speed = life.pace() * params.drift;
             life.position += Vec2::from_angle(life.heading) * speed * dt;
             life.rotation += life.traits.spin * dt;
             bounce(life, half);
-            life.integrity = (life.integrity + life.traits.repair * dt).min(life.traits.membrane);
 
-            let radius = life.radius();
-            for ray in rays.iter() {
-                let intensity = ray.intensity();
-                if intensity <= 0.0 || !ray.touches(life.position, radius) {
-                    continue;
-                }
-                life.integrity -= ray.strength * intensity * dt;
-                let chance = params.ray_mutagen * ray.strength / 100.0
-                    * intensity
-                    * (1.0 - life.traits.stability)
-                    * dt;
-                if rng.chance(chance) {
-                    let base = life.dna.mutate_point(rng);
-                    life.mutations += 1;
-                    life.express();
-                    totals.mutations += 1;
-                    events.push(Event::Mutated {
-                        id: life.id,
-                        position: life.position,
-                        base,
-                    });
-                }
+            harm(
+                life,
+                warmth,
+                rays,
+                params,
+                dt,
+                time,
+                rng,
+                |life, site, atom, rng| {
+                    let position = life.atom_position(site, time);
+                    match atom {
+                        Some(atom) => {
+                            water.release(atom, position, rng);
+                            totals.torn += 1;
+                            events.push(Event::Torn {
+                                id: life.id,
+                                position,
+                                site,
+                            });
+                        }
+                        None => {
+                            totals.mutations += 1;
+                            events.push(Event::Mutated {
+                                id: life.id,
+                                position,
+                                site,
+                            });
+                        }
+                    }
+                },
+            );
+
+            if (*steps + life.id).is_multiple_of(CATCH_EVERY)
+                && life.dna.holes() > 0
+                && let Some(loose) = water.take(life.position, life.radius())
+                && let Some(site) = life.catch(loose.atom, loose.position, time)
+            {
+                totals.filled += 1;
+                events.push(Event::Filled {
+                    id: life.id,
+                    position: life.atom_position(site, time),
+                    site,
+                });
             }
 
             if life.integrity <= 0.0 {
@@ -301,6 +388,15 @@ impl World {
                     id: life.id,
                     position: life.position,
                 });
+            }
+            if !life.is_alive() {
+                for (i, site) in life.dna.sites().iter().enumerate() {
+                    if let Some(atom) = *site
+                        && rng.chance(REMAINS)
+                    {
+                        water.release(atom, life.atom_position(i, time), rng);
+                    }
+                }
             }
         }
     }
@@ -408,23 +504,75 @@ impl World {
             return Census::default();
         }
         let n = population as f32;
-        let mut spread = 0.0;
-        for gene in Gene::ALL {
-            let mean = alive.iter().map(|l| l.dna.value(gene)).sum::<f32>() / n;
-            let variance = alive
-                .iter()
-                .map(|l| (l.dna.value(gene) - mean).powi(2))
-                .sum::<f32>()
-                / n;
-            spread += variance.sqrt();
-        }
+        // Each against the one half the population away: seldom its sibling.
+        let apart = (0..population)
+            .map(|i| {
+                let other = alive[(i + population / 2) % population];
+                alive[i].dna.difference(&other.dna)
+            })
+            .sum::<f32>()
+            / n;
         Census {
             population,
             mean_generation: alive.iter().map(|l| l.generation as f32).sum::<f32>() / n,
             max_generation: alive.iter().map(|l| l.generation).max().unwrap_or(0),
-            diversity: spread / GENE_COUNT as f32 / EVEN_SPREAD,
+            diversity: apart / RANDOM_DIFFERENCE,
             mean_health: alive.iter().map(|l| l.health()).sum::<f32>() / n,
             mean_radius: alive.iter().map(|l| l.radius()).sum::<f32>() / n,
+            mean_length: alive
+                .iter()
+                .map(|l| l.dna.instructions() as f32)
+                .sum::<f32>()
+                / n,
+            holes: alive.iter().map(|l| l.dna.holes()).sum(),
+        }
+    }
+}
+
+/// What the rays and the warmth do to a membrane and to each atom, where it is. `tell` hears of
+/// every atom harmed: which one, and the atom itself when it was torn out.
+#[allow(clippy::too_many_arguments)]
+fn harm(
+    life: &mut LifeForm,
+    warmth: f32,
+    rays: &[Ray],
+    params: &Params,
+    dt: f32,
+    time: f32,
+    rng: &mut Rng,
+    mut tell: impl FnMut(&LifeForm, usize, Option<Atom>, &mut Rng),
+) {
+    let exposure = 1.0 - life.traits.stability;
+    if rng.chance(WARM_TEARS * warmth * exposure * dt) {
+        let site = rng.below(life.fold.len());
+        if let Some(atom) = life.dna.tear(site) {
+            life.express();
+            tell(life, site, Some(atom), rng);
+        }
+    }
+    let radius = life.radius();
+    for ray in rays {
+        let intensity = ray.intensity();
+        if intensity <= 0.0 || !ray.touches(life.position, radius) {
+            continue;
+        }
+        life.integrity -= ray.strength * intensity * dt;
+        let chance =
+            params.ray_mutagen * ray.strength / 100.0 * intensity * exposure * RAY_SHARE * dt;
+        for site in 0..life.fold.len() {
+            if !rng.chance(chance) || !ray.touches(life.atom_position(site, time), 0.0) {
+                continue;
+            }
+            if rng.chance(TEAR_CHANCE) {
+                if let Some(atom) = life.dna.tear(site) {
+                    life.express();
+                    tell(life, site, Some(atom), rng);
+                }
+            } else if life.dna.swap(site, rng) {
+                life.mutations += 1;
+                life.express();
+                tell(life, site, None, rng);
+            }
         }
     }
 }
@@ -456,6 +604,7 @@ fn pair_mut<T>(items: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::water::LooseAtom;
 
     fn empty_lab() -> World {
         World::new(Params {
@@ -467,7 +616,22 @@ mod tests {
 
     fn grown_life(seed: u64, position: Vec2) -> LifeForm {
         let mut rng = Rng::new(seed);
-        LifeForm::grown(0, Dna::random(&mut rng), position, 0.0, GROWTH_TIME + 1.0)
+        let dna = Dna::random(&mut rng);
+        let mut life = LifeForm::grown(0, dna, position, 0.0, GROWTH_TIME + 1.0);
+        life.open = 1.0;
+        life
+    }
+
+    fn band(width: f32, strength: f32, duration: f32) -> Ray {
+        Ray {
+            id: 0,
+            origin: Vec2::ZERO,
+            angle: 0.0,
+            width,
+            strength,
+            duration,
+            age: duration * 0.2,
+        }
     }
 
     #[test]
@@ -569,30 +733,88 @@ mod tests {
     }
 
     #[test]
-    fn rays_mutate_the_strands_they_cross() {
+    fn rays_harm_the_atoms_they_cross_and_no_other() {
         let mut world = World::new(Params {
             initial_population: 0,
             ray_rate: 0.0,
-            ray_mutagen: 1_000.0,
+            ray_mutagen: 1e9,
+            warmth: 0.0,
+            drift: 0.0,
             ..Params::default()
         });
         let life = grown_life(4, Vec2::ZERO);
         let before = life.dna.clone();
         let id = world.insert(life);
-        world.insert_ray(Ray {
-            id: 0,
-            origin: Vec2::ZERO,
-            angle: 0.0,
-            width: 2_000.0,
-            strength: 1.0,
-            duration: 60.0,
-            age: 10.0,
-        });
-        world.run_for(10.0);
+        let width = 5.0;
+        world.insert_ray(band(width, 0.1, 2.0));
+        world.step();
+        let time = world.time() as f32;
         let life = world.get(id).expect("alive");
-        assert!(life.mutations > 0);
-        assert!(life.dna.distance(&before) > 0);
-        assert_eq!(world.totals().mutations, u64::from(life.mutations));
+        let mut touched = 0;
+        for (i, (now, then)) in life.dna.sites().iter().zip(before.sites()).enumerate() {
+            let crossed = life.atom_position(i, time).y.abs() < width * 0.5;
+            assert_eq!(now != then, crossed, "atom {i}");
+            touched += usize::from(crossed);
+        }
+        assert!(touched > 0 && touched < before.sites().len());
+        let totals = world.totals();
+        assert_eq!(totals.mutations + totals.torn, touched as u64);
+        assert_eq!(totals.torn as usize, life.dna.holes());
+        assert_eq!(world.water().loose().len(), life.dna.holes());
+    }
+
+    #[test]
+    fn warm_water_shakes_atoms_out() {
+        let torn = |warmth| {
+            let mut world = World::new(Params {
+                ray_rate: 0.0,
+                warmth,
+                ..Params::default()
+            });
+            world.run_for(40.0);
+            world.totals().torn
+        };
+        assert_eq!(torn(0.0), 0);
+        assert!(torn(4.0) > torn(1.0));
+    }
+
+    #[test]
+    fn a_loose_atom_fills_a_hole() {
+        let mut world = empty_lab();
+        world.params.warmth = 0.0;
+        let mut life = grown_life(4, Vec2::ZERO);
+        life.dna.tear(7);
+        let id = world.insert(life);
+        world.water.put(LooseAtom {
+            atom: Atom::G,
+            position: Vec2::ZERO,
+            velocity: Vec2::ZERO,
+            age: 5.0,
+        });
+        world.run_for(0.2);
+        let life = world.get(id).expect("alive");
+        assert_eq!(life.dna.sites()[7], Some(Atom::G));
+        assert_eq!(world.totals().filled, 1);
+        assert!(world.water().loose().is_empty());
+    }
+
+    #[test]
+    fn the_dead_leave_atoms() {
+        let mut world = empty_lab();
+        world.insert(grown_life(3, Vec2::ZERO));
+        world.insert_ray(band(100.0, 100_000.0, 2.0));
+        world.step();
+        assert!(world.water().loose().len() > 5);
+    }
+
+    #[test]
+    fn two_random_labs_strands_are_as_different_as_expected() {
+        let world = World::new(Params {
+            initial_population: 400,
+            ..Params::default()
+        });
+        let diversity = world.census().diversity;
+        assert!((0.9..1.1).contains(&diversity), "{diversity}");
     }
 
     #[test]

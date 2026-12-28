@@ -8,7 +8,7 @@
 
 mod args;
 
-use adn_sim::{Census, Params, Totals, World};
+use adn_sim::{Census, INSTRUCTION_COUNT, Instruction, Params, Totals, World};
 use args::Options;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -22,6 +22,8 @@ struct Report {
     time: f64,
     census: Census,
     totals: Totals,
+    /// Each instruction's share of all the codes.
+    usage: [f32; INSTRUCTION_COUNT],
     done: bool,
 }
 
@@ -60,8 +62,19 @@ async fn run(options: Options) -> ExitCode {
     drop(sender);
 
     println!(
-        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6}",
-        "seed", "time", "pop", "gen", "max", "births", "ruptures", "mutated", "diver"
+        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6}",
+        "seed",
+        "time",
+        "pop",
+        "gen",
+        "max",
+        "births",
+        "ruptures",
+        "mutated",
+        "torn",
+        "filled",
+        "length",
+        "diver"
     );
     let mut last: Vec<Report> = Vec::new();
     loop {
@@ -95,6 +108,10 @@ async fn run(options: Options) -> ExitCode {
     for report in &last {
         print_report(report);
     }
+    println!("\nwhat the codes are made of (6.2 % each at random)");
+    for report in &last {
+        print_usage(report);
+    }
     if failed {
         ExitCode::FAILURE
     } else {
@@ -116,6 +133,7 @@ fn run_lab(
         time: world.time(),
         census: world.census(),
         totals: world.totals(),
+        usage: usage(world),
         done,
     };
     let mut elapsed = 0.0;
@@ -132,11 +150,33 @@ fn run_lab(
     let _ = sender.send(report(&world, true));
 }
 
+fn usage(world: &World) -> [f32; INSTRUCTION_COUNT] {
+    let mut tally = [0; INSTRUCTION_COUNT];
+    for life in world.lives().iter().filter(|l| l.is_alive()) {
+        for (sum, n) in tally.iter_mut().zip(life.dna.tally()) {
+            *sum += n;
+        }
+    }
+    let total = tally.iter().sum::<u32>().max(1) as f32;
+    tally.map(|n| n as f32 / total)
+}
+
+fn print_usage(report: &Report) {
+    let mut shares: Vec<(Instruction, f32)> =
+        Instruction::ALL.into_iter().zip(report.usage).collect();
+    shares.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let list: Vec<String> = shares
+        .iter()
+        .map(|(i, share)| format!("{} {:.0} %", i.label_en(), share * 100.0))
+        .collect();
+    println!("{:>6} {}", report.seed, list.join(", "));
+}
+
 fn print_report(report: &Report) {
     let c = &report.census;
     let t = &report.totals;
     println!(
-        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6.2}",
+        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6.1} {:>6.2}",
         report.seed,
         report.time,
         c.population,
@@ -145,6 +185,9 @@ fn print_report(report: &Report) {
         t.births,
         t.ruptures,
         t.mutations,
+        t.torn,
+        t.filled,
+        c.mean_length,
         c.diversity
     );
 }

@@ -9,23 +9,39 @@ Téléchargements (Windows, Linux, macOS, Android) sur la
 
 ## Ce qu'il y a dedans
 
-- **Un ADN inventé** : 64 bases (A, C, G, T), lues quatre par quatre en 16 gènes. Un gène est un
-  nombre en base 4, de AAAA (0) à TTTT (255) : une mutation sur sa dernière base le change à peine,
-  sur sa première elle peut le renverser. Les gènes : taille, lobes, relief, irrégularité,
-  membrane, réparation, teinte, éclat, dérive, errance, pulsation, noyau, fertilité, stabilité,
-  longévité, rotation.
+- **Un ADN qui est un programme** : une ligne de quatre pseudo-atomes (A, C, G, T), de longueur
+  variable. Trois atomes font une instruction : les deux premiers disent laquelle, le troisième sa
+  force, de 1 (A) à 4 (T). Chaque forme lit son brin en boucle, et c'est tout son comportement :
+
+  | | A | C | G | T |
+  |---|---|---|---|---|
+  | **A** bouge | nage | tourne à gauche | tourne à droite | freine |
+  | **C** agit sur soi | répare la membrane | s'ouvre à la fusion | attire des atomes | replie son brin |
+  | **G** s'oriente | vers une autre forme | dos à la lumière | vers le chaud | vers le froid |
+  | **T** décide | si lumière | si voisine | si abîmée | répète |
+
+  Le corps vient aussi du brin : sa longueur fait la taille, ses proportions d'atomes la teinte, la
+  membrane, la solidité et la longévité.
+- **Un brin matériel** : il est replié dans le corps, et chaque atome y a sa place. En zoomant, on
+  le voit atome par atome.
 - **Le labo** : un carré d'eau, 100 formes de vie au départ, qui dérivent seules.
-- **La fusion** : deux formes adultes et reposées qui se touchent font naître une nouvelle forme.
-  Les deux ADN sont copiés avec quelques erreurs, croisés en un à trois points, quelques gènes sont
-  mêlés base par base, et plus rarement un gène est dupliqué sur son voisin ou inversé. Les parents
-  restent, et se reposent avant la fusion suivante. Une population maximale freine les naissances.
+- **L'eau** : des zones chaudes s'y promènent. On y lit son code plus vite, mais la chaleur décroche
+  des atomes. Les atomes arrachés et ceux des morts flottent un moment.
+- **La fusion** : deux formes adultes, reposées, et que leur code a ouvertes à la fusion, font
+  naître une nouvelle forme en se touchant. Les deux brins sont copiés avec quelques erreurs et
+  croisés en un à trois points ; plus rarement, des instructions sont écrites deux fois, perdues ou
+  inversées. Les parents restent, et se reposent avant la fusion suivante. Une population maximale
+  freine les naissances.
 - **Les rayons** : des bandes de lumière traversent le labo au hasard, de largeur, force et durée
-  variables. Ils usent la membrane (qui se répare lentement), peuvent la rompre (la forme se
-  dissout) et changent parfois une base de l'ADN, selon la stabilité de la forme.
+  variables. Ils usent la membrane, peuvent la rompre (la forme se dissout), et abîment les atomes
+  qu'ils traversent : l'un est changé pour un autre, l'autre arraché. Le trou rend son instruction
+  illisible, jusqu'à ce qu'un atome libre touché par la forme le bouche, pas toujours le même.
 - **La vieillesse** : chaque forme s'éteint au bout de sa longévité.
 
 Dans le labo : **Espace** met en pause, **+ / −** change la vitesse (×¼ à ×64), **N** lance un
-nouveau labo, un **clic** sur une forme affiche son ADN, gène par gène. Le panneau **Réglages**
+nouveau labo, un **clic** sur une forme liste ses instructions. La **molette** (ou deux doigts)
+zoome, **glisser** déplace la vue, et **Z** ou « Voir le brin » va droit au brin de la forme choisie.
+Le panneau **Réglages**
 change le labo à tout moment (la population de départ vaut pour le prochain labo).
 
 ## Lancer

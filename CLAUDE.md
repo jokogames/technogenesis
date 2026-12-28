@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-adn: a lab between a tool and a game where life forms with a custom DNA drift, fuse and mutate
-under random rays (Rust, Bevy 0.19, Tokio for the headless runner). Nobody ever steers a life
-form: only the lab's settings and the speed of time change. README.md (in French, like the user)
+adn: a lab between a tool and a game where life forms whose DNA is a line of
+instructions (their behavior) drift, fuse and mutate under random rays (Rust, Bevy 0.19, Tokio for
+the headless runner). Nobody ever steers a life form: only the lab's settings and the speed of
+time change. README.md (in French, like the user)
 says what it is; docs/ holds the design notes. The user writes in French: answer in French.
 
 - `sim/` has no Bevy: keep the simulation there, deterministic (one seeded `Rng`, fixed `STEP`),
