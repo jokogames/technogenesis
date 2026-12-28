@@ -388,12 +388,12 @@ fn insides(shapes: &mut Shapes, life: &LifeForm, alpha: f32) {
     }
     for messenger in &life.cell.messengers {
         let start = life.place(messenger.at);
-        let along = Vec2::from_angle(life.rotation + messenger.id as f32);
         let atoms: Vec<Atom> = messenger.code.iter().flat_map(|op| op.atoms()).collect();
         let place = |i: usize| {
-            let from_middle = i as f32 - atoms.len() as f32 * 0.5;
-            let bend = (from_middle * 0.7 + messenger.age).sin() * atom * 0.8;
-            start + along * from_middle * atom * 1.6 + along.perp() * bend
+            // Most of a circle: it stays small, and its two ends show.
+            let turn = i as f32 / atoms.len() as f32 * TAU * 0.8;
+            let ring = atoms.len() as f32 * atom * 1.6 / (TAU * 0.8);
+            start + Vec2::from_angle(life.rotation + messenger.id as f32 + turn) * ring
         };
         for i in 1..atoms.len() {
             let color = Color::srgba(1.0, 1.0, 1.0, 0.5 * alpha);
@@ -424,7 +424,7 @@ fn insides(shapes: &mut Shapes, life: &LifeForm, alpha: f32) {
 
 /// The warm water, square by square, fading where the water ends.
 fn warmth(shapes: &mut Shapes, world: &World, basin: &Basin) {
-    const ACROSS: usize = 48;
+    const ACROSS: usize = 96;
     let strength = 0.16 * world.params().warmth.min(2.0);
     let cell = basin.half * 2.0 / ACROSS as f32;
     let first = shapes.positions.len() as u32;
@@ -435,7 +435,7 @@ fn warmth(shapes: &mut Shapes, world: &World, basin: &Basin) {
             let edge = if basin.shape == Shape::Square {
                 1.0
             } else {
-                (-basin.distance(p) / cell).clamp(0.0, 1.0)
+                (-basin.distance(p) / (cell * 2.0)).clamp(0.0, 1.0)
             };
             let alpha = world.water().warmth(p) * edge * strength;
             shapes.vertex(p, [1.0, 0.32, 0.08, alpha]);

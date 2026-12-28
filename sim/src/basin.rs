@@ -174,6 +174,11 @@ impl Basin {
         match self.current {
             Current::Calm => Vec2::ZERO,
             Current::Stream => Vec2::X * FLOW,
+            // Each pool has its own.
+            Current::Whirl if self.shape == Shape::Pools => {
+                let center = vec2(self.half * (1.0 - POOL) * p.x.signum(), 0.0);
+                (p - center).perp() / (self.half * POOL) * FLOW
+            }
             Current::Whirl => p.perp() / self.half * FLOW,
         }
     }

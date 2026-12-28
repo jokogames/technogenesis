@@ -66,7 +66,7 @@ fn script(
             lab.apply_params();
             lab.world.run_for(20.0);
         }
-        420 => shoot(&mut commands, &folder.0, "4-pools"),
+        440 => shoot(&mut commands, &folder.0, "4-pools"),
         460 => {
             exit.write(AppExit::Success);
         }

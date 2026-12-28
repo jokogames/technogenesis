@@ -28,6 +28,8 @@ const RANDOM_DIFFERENCE: f32 = 0.51;
 const JOSTLE: f32 = 0.5;
 /// ...and pushes them, in lab units.
 const SHOVE: f32 = 4.0;
+/// How hard a wall turns away who leans on it, in radians per second, each second.
+const WALL_TURN: f32 = 5.0;
 /// The rays' mutagenic power is given for a strand of this many atoms; a longer one takes more.
 const RAY_SHARE: f32 = 1.0 / 54.0;
 /// Chance that an atom a ray harms is torn out rather than swapped.
@@ -400,6 +402,9 @@ impl World {
             life.position = position;
             if let Some(wall) = wall {
                 life.velocity -= wall * life.velocity.dot(wall).min(0.0);
+                // Its front slides along the wall, and comes round.
+                let front = Vec2::from_angle(life.rotation);
+                life.turning += front.perp_dot(wall) * WALL_TURN * dt;
             }
 
             wear(life, params.wear, dt, water, rng);
