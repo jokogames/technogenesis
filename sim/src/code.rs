@@ -198,7 +198,7 @@ impl Op {
                 let role = match self.atom {
                     Atom::A => ("pushes", "pousse"),
                     Atom::C => ("senses", "sent"),
-                    Atom::G => ("inert", "inerte"),
+                    Atom::G => ("burns", "brûle"),
                     Atom::T => ("grips", "attrape"),
                 };
                 format!("{label} {letter}, {}", pick(role))

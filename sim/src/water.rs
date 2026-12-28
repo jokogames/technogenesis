@@ -8,6 +8,8 @@ use glam::Vec2;
 use std::f32::consts::TAU;
 
 pub const WARM_SPOTS: usize = 3;
+/// Speed under which the water no longer slows a loose atom.
+const SETTLED: f32 = 2.0;
 /// Seconds before a body can take it in: torn out, it first flies away.
 pub const FLIGHT_TIME: f32 = 1.0;
 /// The side of the squares food is counted in.
@@ -51,6 +53,8 @@ impl WarmSpot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LooseAtom {
     pub atom: Atom,
+    /// Whether it holds energy. Burnt, it is spent, until warmth or light charges it again.
+    pub charged: bool,
     pub position: Vec2,
     pub velocity: Vec2,
     pub age: f32,
@@ -62,7 +66,7 @@ pub struct Water {
     /// The spots' centers and radii now, set at each step.
     now: [(Vec2, f32); WARM_SPOTS],
     loose: Vec<LooseAtom>,
-    /// Loose atoms in each square of the lab, as last counted.
+    /// Charged atoms in each square of the lab, as last counted.
     patches: Vec<u16>,
     across: usize,
     half: f32,
@@ -105,8 +109,8 @@ impl Water {
         for loose in &mut self.loose {
             loose.age += dt;
             loose.position += (loose.velocity + basin.flow(loose.position)) * dt;
-            // Torn out fast, then only carried by the water.
-            if loose.velocity.length_squared() > 9.0 {
+            // Torn out fast, then almost still: who stays in place empties the water around.
+            if loose.velocity.length_squared() > SETTLED * SETTLED {
                 loose.velocity *= 1.0 - 1.5 * dt;
             }
             let (position, wall) = basin.hold(loose.position, 0.0);
@@ -118,9 +122,10 @@ impl Water {
     }
 
     /// Lets an atom go at this place, in any direction.
-    pub fn release(&mut self, atom: Atom, position: Vec2, rng: &mut Rng) {
+    pub fn release(&mut self, atom: Atom, charged: bool, position: Vec2, rng: &mut Rng) {
         self.loose.push(LooseAtom {
             atom,
+            charged,
             position,
             velocity: Vec2::from_angle(rng.angle()) * rng.range(12.0, 36.0),
             age: 0.0,
@@ -131,19 +136,23 @@ impl Water {
     pub fn sow(&mut self, atom: Atom, position: Vec2, rng: &mut Rng) {
         self.loose.push(LooseAtom {
             atom,
+            charged: true,
             position,
-            velocity: Vec2::from_angle(rng.angle()) * rng.range(1.0, 3.0),
+            velocity: Vec2::from_angle(rng.angle()) * rng.range(0.2, 0.5),
             age: FLIGHT_TIME,
         });
     }
 
-    /// Counts the atoms in each square, for `food`.
+    /// Counts the charged atoms in each square, for `food`.
     pub fn count(&mut self, half: f32) {
         self.half = half;
         self.across = ((half * 2.0 / PATCH).ceil() as usize).max(1);
         self.patches.clear();
         self.patches.resize(self.across * self.across, 0);
         for i in 0..self.loose.len() {
+            if !self.loose[i].charged {
+                continue;
+            }
             let patch = self.patch(self.loose[i].position);
             self.patches[patch] += 1;
         }
@@ -163,8 +172,23 @@ impl Water {
     }
 
     /// Offers each loose atom, once its flight is over; those `wanted` takes leave the water.
-    pub fn offer(&mut self, mut wanted: impl FnMut(&LooseAtom) -> bool) {
-        self.loose.retain(|l| l.age < FLIGHT_TIME || !wanted(l));
+    pub fn offer(&mut self, mut wanted: impl FnMut(&mut LooseAtom) -> bool) {
+        self.loose.retain_mut(|l| l.age < FLIGHT_TIME || !wanted(l));
+    }
+
+    /// Spent atoms take energy again where it is warm or light: `power` says how likely each is to,
+    /// this time, at a place this warm.
+    pub fn charge(&mut self, power: impl Fn(Vec2, f32) -> f32, rng: &mut Rng) {
+        for i in 0..self.loose.len() {
+            if self.loose[i].charged {
+                continue;
+            }
+            let place = self.loose[i].position;
+            let chance = power(place, self.warmth(place));
+            if rng.chance(chance) {
+                self.loose[i].charged = true;
+            }
+        }
     }
 
     /// How many loose atoms of each kind.
@@ -209,7 +233,7 @@ mod tests {
         let mut rng = Rng::new(43);
         let mut water = Water::new(100.0, &mut rng);
         for _ in 0..200 {
-            water.release(Atom::G, Vec2::ZERO, &mut rng);
+            water.release(Atom::G, true, Vec2::ZERO, &mut rng);
         }
         water.offer(|_| panic!("still flying"));
         for i in 0..6_000 {

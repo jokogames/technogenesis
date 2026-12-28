@@ -17,6 +17,10 @@ pub struct Params {
     pub current: Current,
     /// Seconds of a day and a night; 0 for no day at all.
     pub day: f32,
+    /// Multiplies how fast warmth and light charge the spent atoms: all the energy of the lab.
+    pub power: f32,
+    /// How thick the water is: it holds bodies back.
+    pub thickness: f32,
     /// Loose atoms in the water when a lab opens. None is ever added after.
     pub atoms: u32,
     /// No fusion makes a child beyond this many life forms.
@@ -29,7 +33,8 @@ pub struct Params {
     pub drift: f32,
     /// Multiplies how fast everything wears out by itself: membranes and chains.
     pub wear: f32,
-    /// Multiplies the warmth of the warm spots: strands are read faster there, and lose atoms.
+    /// Multiplies the warmth of the warm spots: strands are read faster there, lose
+    /// atoms, and are copied with more errors.
     pub warmth: f32,
     /// Rays per second, on average.
     pub ray_rate: f32,
@@ -53,6 +58,8 @@ impl Default for Params {
             endless: false,
             current: Current::Calm,
             day: 120.0,
+            power: 1.0,
+            thickness: 1.0,
             atoms: 3_000,
             max_population: 300,
             copy_error: 0.01,
@@ -60,7 +67,7 @@ impl Default for Params {
             drift: 1.0,
             wear: 1.0,
             warmth: 1.0,
-            ray_rate: 0.2,
+            ray_rate: 0.1,
             ray_width: 36.0,
             ray_strength: 45.0,
             ray_mutagen: 1.5,
@@ -97,6 +104,8 @@ pub enum Knob {
     Endless,
     Current,
     Day,
+    Power,
+    Thickness,
     Atoms,
     InitialPopulation,
     MaxPopulation,
@@ -113,12 +122,14 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 18] = [
+    pub const ALL: [Knob; 20] = [
         Knob::Arena,
         Knob::Shape,
         Knob::Endless,
         Knob::Current,
         Knob::Day,
+        Knob::Power,
+        Knob::Thickness,
         Knob::Atoms,
         Knob::InitialPopulation,
         Knob::MaxPopulation,
@@ -141,6 +152,8 @@ impl Knob {
             Knob::Endless => "Bords",
             Knob::Current => "Courant",
             Knob::Day => "Durée du jour",
+            Knob::Power => "Énergie de l'eau",
+            Knob::Thickness => "Épaisseur de l'eau",
             Knob::Atoms => "Atomes dans l'eau",
             Knob::InitialPopulation => "Population de départ",
             Knob::MaxPopulation => "Population max",
@@ -165,6 +178,8 @@ impl Knob {
             Knob::Endless => "Edges",
             Knob::Current => "Current",
             Knob::Day => "Length of a day",
+            Knob::Power => "Energy in the water",
+            Knob::Thickness => "Thickness of the water",
             Knob::Atoms => "Atoms in the water",
             Knob::InitialPopulation => "Starting population",
             Knob::MaxPopulation => "Max population",
@@ -189,6 +204,8 @@ impl Knob {
             Knob::Endless => (0.0, 1.0, 1.0),
             Knob::Current => (0.0, Current::ALL.len() as f32 - 1.0, 1.0),
             Knob::Day => (0.0, 600.0, 30.0),
+            Knob::Power => (0.0, 5.0, 0.1),
+            Knob::Thickness => (0.2, 5.0, 0.1),
             Knob::Atoms => (0.0, 12_000.0, 500.0),
             Knob::InitialPopulation => (2.0, 400.0, 10.0),
             Knob::MaxPopulation => (10.0, 800.0, 25.0),
@@ -217,6 +234,8 @@ impl Knob {
             Knob::Endless => f32::from(u8::from(params.endless)),
             Knob::Current => params.current as usize as f32,
             Knob::Day => params.day,
+            Knob::Power => params.power,
+            Knob::Thickness => params.thickness,
             Knob::Atoms => params.atoms as f32,
             Knob::InitialPopulation => params.initial_population as f32,
             Knob::MaxPopulation => params.max_population as f32,
@@ -243,6 +262,8 @@ impl Knob {
             Knob::Endless => params.endless = value >= 0.5,
             Knob::Current => params.current = Current::ALL[value.round() as usize],
             Knob::Day => params.day = value,
+            Knob::Power => params.power = value,
+            Knob::Thickness => params.thickness = value,
             Knob::Atoms => params.atoms = value.round() as u32,
             Knob::InitialPopulation => params.initial_population = value.round() as u32,
             Knob::MaxPopulation => params.max_population = value.round() as u32,
@@ -291,7 +312,12 @@ impl Knob {
                 format!("{value:.0}")
             }
             Knob::CopyError => format!("{:.1} %", value * 100.0),
-            Knob::FusionRest | Knob::Drift | Knob::Wear | Knob::Warmth => {
+            Knob::FusionRest
+            | Knob::Drift
+            | Knob::Wear
+            | Knob::Warmth
+            | Knob::Power
+            | Knob::Thickness => {
                 format!("×{value:.1}")
             }
             Knob::RayRate | Knob::RayMutagen => format!("{value:.1}"),
@@ -307,6 +333,8 @@ impl Knob {
             Knob::Endless => "endless",
             Knob::Current => "current",
             Knob::Day => "day",
+            Knob::Power => "power",
+            Knob::Thickness => "thickness",
             Knob::Atoms => "atoms",
             Knob::InitialPopulation => "population",
             Knob::MaxPopulation => "max-population",

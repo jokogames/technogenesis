@@ -35,7 +35,7 @@ is, the third on what:
 |---|---|---|---|---|
 | A | 1 | food (loose atoms) | pushes | front |
 | C | 2 | light (rays, and the sun a little) | feels | left |
-| G | 3 | heat | nothing yet | right |
+| G | 3 | heat | burns, for energy | right |
 | T | 4 | touch (another membrane, a wall) | grips loose atoms | back |
 
 A false condition skips the next instruction. At the end the ribosome starts again. Every triplet
@@ -60,6 +60,23 @@ away; at the back it pushes ahead; at the front it pushes backwards (`LifeForm::
 
 `ancestors.rs` holds the four strands written by hand. A new lab opens with half of them, half of
 strands drawn at random.
+
+## Energy
+
+Atoms go round, energy goes through. Every atom in the water or in a stock is charged or spent
+(`LooseAtom::charged`, `Cell::charged`). Warmth, the sun and the rays charge the spent ones
+(`World::shine`): nothing else brings energy into the lab, and `power` sets how much.
+
+A cell burns a charged atom now and then, faster with each G in its chains, and lets it go, spent
+(`Cell::burn`). Everything costs: living, reading, releasing a grain, attaching or copying an atom,
+pushing, mending. What a G does was the last blank of the chains: burn.
+
+At zero the ribosomes stop, chains no longer feel or beat, the membrane and the chains let go. One
+charged atom burnt in time saves it. Otherwise it crumbles, and its atoms feed the others.
+
+Two ways of living came out of it, in runs of an hour: long chains of G and T that sit and grip
+what drifts by, and swimmers. Loose atoms drift slowly (`SETTLED`): faster, sitting always wins;
+much slower, everyone starves.
 
 ## Wear
 
@@ -93,7 +110,7 @@ shape is a distance to its edge, and that is all the walls need. Across an endle
 neither touch nor feel each other.
 
 Three warm spots wander on closed paths (`water.rs`). Warmth speeds the reading up and shakes atoms
-out. The sun rises and sets (`day`), and is felt as a faint light.
+out, and strands copied there get more errors. The sun rises and sets (`day`), and is felt as a faint light.
 
 ## Fusion
 

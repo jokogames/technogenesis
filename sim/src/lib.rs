@@ -18,7 +18,7 @@ pub mod water;
 pub mod world;
 
 pub use basin::{Basin, Current, Shape};
-pub use cell::{Cell, Chain, Grain, Messenger, Ribosome, SIDES, Stock, Track};
+pub use cell::{Cell, Chain, Grain, MAX_ENERGY, Messenger, Ribosome, SIDES, Stock, Track};
 pub use code::{ATOMS_PER_INSTRUCTION, INSTRUCTION_COUNT, Instruction, Op};
 pub use dna::{Atom, Dna, FusionNotes, MAX_INSTRUCTIONS, MIN_INSTRUCTIONS, Site};
 pub use life::{Fate, LifeForm, LifeId};

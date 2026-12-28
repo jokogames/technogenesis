@@ -216,7 +216,7 @@ impl LifeForm {
 
     /// The chains push, the water holds back. Those on the sides push their side forward, which
     /// turns the body; the front one pushes backwards, the back one forwards.
-    pub fn swim(&mut self, dt: f32, strength: f32, flow: Vec2) {
+    pub fn swim(&mut self, dt: f32, strength: f32, thickness: f32, flow: Vec2) {
         let [front, left, right, back] = [0, 1, 2, 3].map(|side| self.cell.chains[side].push());
         let small = USUAL_RADIUS / self.traits.radius;
         let ahead = back + left + right - front;
@@ -224,8 +224,8 @@ impl LifeForm {
         self.velocity += forward * ahead * THRUST * small * strength * dt;
         self.turning += (right - left) * TORQUE * small * strength * dt;
         // Held by the water, which itself moves.
-        self.velocity += (flow - self.velocity) * (DRAG * dt).min(1.0);
-        self.turning *= 1.0 - (TURN_DRAG * dt).min(1.0);
+        self.velocity += (flow - self.velocity) * (DRAG * thickness * dt).min(1.0);
+        self.turning *= 1.0 - (TURN_DRAG * thickness * dt).min(1.0);
         self.position += self.velocity * dt;
         self.rotation += self.turning * dt;
     }
@@ -252,7 +252,7 @@ mod tests {
             };
         }
         for _ in 0..30 {
-            life.swim(1.0 / 60.0, 1.0, Vec2::ZERO);
+            life.swim(1.0 / 60.0, 1.0, 1.0, Vec2::ZERO);
         }
         life
     }
@@ -278,7 +278,7 @@ mod tests {
     fn who_does_not_push_goes_with_the_water() {
         let mut life = still();
         for _ in 0..600 {
-            life.swim(1.0 / 60.0, 1.0, Vec2::X * 10.0);
+            life.swim(1.0 / 60.0, 1.0, 1.0, Vec2::X * 10.0);
         }
         assert!((life.velocity.x - 10.0).abs() < 0.1);
     }

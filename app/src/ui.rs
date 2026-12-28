@@ -8,7 +8,7 @@ use crate::zoom::{self, Zoom};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
 use technogenesis_sim::{
-    ATOMS_PER_INSTRUCTION, Atom, Fate, Knob, LifeForm, MAX_INSTRUCTIONS, SIDES,
+    ATOMS_PER_INSTRUCTION, Atom, Fate, Knob, LifeForm, MAX_ENERGY, MAX_INSTRUCTIONS, SIDES,
 };
 
 const PANEL: Color = Color::srgba(0.025, 0.055, 0.075, 0.86);
@@ -516,6 +516,7 @@ fn stats(lab: &Lab) -> String {
 
 /// What a life form has in stock, and the chains it built, from foot to end.
 fn inside(life: &LifeForm) -> String {
+    let all: u16 = life.cell.stock.iter().sum();
     let stock: Vec<String> = Atom::ALL
         .iter()
         .zip(life.cell.stock)
@@ -541,7 +542,11 @@ fn inside(life: &LifeForm) -> String {
         chains.join(" · ")
     };
     format!(
-        "{} {}\n{} {chains}",
+        "{} {:.0} % · {} {}/{all}\n{} {}\n{} {chains}",
+        t("Energy", "Énergie"),
+        life.cell.energy / MAX_ENERGY * 100.0,
+        t("charged atoms", "atomes chargés"),
+        life.cell.charged,
         t("Stock:", "Stock :"),
         stock.join(" · "),
         t("Chains:", "Chaînes :"),

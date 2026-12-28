@@ -3,11 +3,12 @@
 //! membrane, release grains, and copy. Nothing here knows how to swim.
 //!
 //! What a chain does comes from its atoms: each A pushes while the chain is excited, each C feels
-//! what the chain is tuned to, each T grips the loose atoms at its end, G does nothing yet. A
-//! chain that feels excites itself and releases grains of its kind; a grain that drifts onto a
-//! chain tuned to it excites it too. Where things are is how they are wired.
+//! what the chain is tuned to, each G burns atoms of the stock for energy, each T grips the loose
+//! atoms at its end. A chain that feels excites itself and releases grains of its kind; a grain that
+//! drifts onto a chain tuned to it excites it too. Where things are is how they are wired.
 //!
 //! No atom is ever made or lost here: everything is built from the stock and goes back to it.
+//! Energy is: everything done costs some, and without it the ribosomes stop and bonds let go.
 
 use crate::code::{ATOMS_PER_INSTRUCTION, Instruction, Op, find_marker};
 use crate::dna::{Atom, Dna};
@@ -42,6 +43,22 @@ const EXCITEMENT: f32 = 0.7;
 const MAX_EXCITEMENT: f32 = 2.5;
 /// Feelings per second of each C, at the strongest.
 const FEELING: f32 = 1.5;
+/// The most energy a cell holds, and what a charged atom gives when burnt.
+pub const MAX_ENERGY: f32 = 100.0;
+pub const ATOM_ENERGY: f32 = 10.0;
+/// Atoms burnt each second with no G at all, and by each G.
+const SLOW_BURN: f32 = 0.10;
+const G_BURN: f32 = 0.12;
+/// Above this share of `MAX_ENERGY`, nothing burns.
+const ENOUGH: f32 = 0.8;
+/// What things cost: an instruction, a grain, an atom attached or copied, a second of each A that
+/// pushes, a second of life, and of each atom held in a chain.
+const COST_READ: f32 = 0.03;
+const COST_GRAIN: f32 = 0.05;
+const COST_BOND: f32 = 0.2;
+const COST_PUSH: f32 = 0.35;
+const COST_LIFE: f32 = 0.5;
+const COST_LINK: f32 = 0.01;
 const MESSENGER_LIFE: f32 = 25.0;
 const MESSENGER_READS: u8 = 4;
 
@@ -158,6 +175,9 @@ impl Ribosome {
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub stock: Stock,
+    /// How many atoms of the stock hold energy, whatever their kind.
+    pub charged: u16,
+    pub energy: f32,
     pub chains: [Chain; SIDES],
     pub grains: Vec<Grain>,
     pub messengers: Vec<Messenger>,
@@ -169,6 +189,8 @@ pub struct Cell {
 impl Cell {
     pub fn new(stock: Stock) -> Self {
         Self {
+            charged: stock.iter().sum(),
+            energy: MAX_ENERGY * 0.6,
             stock,
             chains: Default::default(),
             grains: Vec::new(),
@@ -203,6 +225,8 @@ impl Cell {
         let any = *count > 0;
         if any {
             *count -= 1;
+            // The spent ones go first.
+            self.charged = self.charged.min(self.stock.iter().sum());
         }
         any
     }
@@ -230,10 +254,44 @@ impl Cell {
         self.take(atom).then_some(atom)
     }
 
+    pub fn is_spent(&self) -> bool {
+        self.energy <= 0.0
+    }
+
+    /// Uses energy up, down to none.
+    pub fn spend(&mut self, energy: f32) {
+        self.energy = (self.energy - energy).max(0.0);
+    }
+
+    /// Burns a charged atom now and then, faster with G in the chains; returns it, spent: it
+    /// leaves the cell.
+    pub fn burn(&mut self, dt: f32, rng: &mut Rng) -> Option<Atom> {
+        let burners: usize = self.chains.iter().map(|c| c.count(Atom::G)).sum();
+        let rate = SLOW_BURN + G_BURN * burners as f32;
+        if self.charged == 0 || self.energy > MAX_ENERGY * ENOUGH || !rng.chance(rate * dt) {
+            return None;
+        }
+        let atom = self.take_any(None, rng)?;
+        self.charged = self.charged.saturating_sub(1);
+        self.energy = (self.energy + ATOM_ENERGY).min(MAX_ENERGY);
+        Some(atom)
+    }
+
     /// One moment of the life inside. `reading` is how many instructions each ribosome gets
     /// through in this time.
     pub fn step(&mut self, dt: f32, reading: f32, dna: &Dna, fold: &[Vec2], rng: &mut Rng) {
-        self.feel(dt, rng);
+        let links: usize = self.chains.iter().map(|c| c.atoms.len()).sum();
+        let pushing: f32 = self.chains.iter().map(Chain::push).sum();
+        self.spend((COST_LIFE + COST_LINK * links as f32 + COST_PUSH * pushing) * dt);
+        // Without energy no thread runs and no chain feels or beats.
+        let reading = if self.is_spent() { 0.0 } else { reading };
+        if self.is_spent() {
+            for chain in &mut self.chains {
+                chain.excitement = 0.0;
+            }
+        } else {
+            self.feel(dt, rng);
+        }
         self.drift(dt, rng);
         for i in 0..self.ribosomes.len() {
             // Out of its place while it works, so that it can reach the rest.
@@ -276,6 +334,7 @@ impl Cell {
     fn release(&mut self, atom: Atom, at: Vec2) -> bool {
         let released = self.grains.len() < MAX_GRAINS && self.take(atom);
         if released {
+            self.spend(COST_GRAIN);
             self.grains.push(Grain { atom, at, age: 0.0 });
         }
         released
@@ -357,6 +416,7 @@ impl Cell {
         ribosome.progress += reading;
         while ribosome.progress >= 1.0 {
             ribosome.progress -= 1.0;
+            self.spend(COST_READ);
             match ribosome.track {
                 Track::Strand => {
                     let length = dna.instructions();
@@ -413,6 +473,7 @@ impl Cell {
             Instruction::Build => {
                 if self.chains[ribosome.aim].atoms.len() < MAX_CHAIN && self.take(atom) {
                     self.chains[ribosome.aim].atoms.push(atom);
+                    self.spend(COST_BOND);
                 }
                 self.chains[ribosome.aim].tune = ribosome.tune;
             }
@@ -482,6 +543,8 @@ impl Cell {
         for (have, n) in self.stock.iter_mut().zip(need) {
             *have -= n;
         }
+        self.charged = self.charged.min(self.stock.iter().sum());
+        self.spend(COST_BOND * need.iter().sum::<u16>() as f32);
         let beside = Vec2::from_angle(rng.angle()) * 0.1;
         self.messengers.push(Messenger {
             id: self.next_messenger,
@@ -523,6 +586,7 @@ mod tests {
         /// This many instructions on each ribosome, in no time at all.
         fn read(&mut self, instructions: usize) -> &mut Cell {
             for _ in 0..instructions {
+                self.cell.energy = MAX_ENERGY;
                 self.cell
                     .step(0.0, 1.0, &self.dna, &self.fold, &mut self.rng);
             }
@@ -531,6 +595,7 @@ mod tests {
 
         fn run(&mut self, seconds: f32) -> &mut Cell {
             for _ in 0..(seconds * 60.0) as u32 {
+                self.cell.energy = MAX_ENERGY;
                 self.cell
                     .step(1.0 / 60.0, 0.1, &self.dna, &self.fold, &mut self.rng);
             }
@@ -657,6 +722,49 @@ mod tests {
             }
         }
         assert!(near > 25, "{near} of 60");
+    }
+
+    #[test]
+    fn burning_gives_energy_and_g_burns_faster() {
+        let burnt = |burners: usize| {
+            let mut cell = Cell::new(RICH);
+            cell.chains[0].atoms = vec![Atom::G; burners];
+            let mut rng = Rng::new(3);
+            let mut count = 0;
+            for _ in 0..6_000 {
+                cell.energy = 0.0;
+                if cell.burn(1.0 / 60.0, &mut rng).is_some() {
+                    count += 1;
+                    assert_eq!(cell.energy, ATOM_ENERGY);
+                }
+            }
+            assert_eq!(cell.stock.iter().sum::<u16>(), 160 - count);
+            count
+        };
+        assert!(burnt(6) > burnt(0) * 3);
+        let mut full = Cell::new(RICH);
+        full.energy = MAX_ENERGY;
+        assert_eq!(full.burn(1e9, &mut Rng::new(1)), None);
+        let mut spent = Cell::new(RICH);
+        (spent.charged, spent.energy) = (0, 0.0);
+        assert_eq!(
+            spent.burn(1e9, &mut Rng::new(1)),
+            None,
+            "nothing left to burn"
+        );
+    }
+
+    #[test]
+    fn without_energy_no_ribosome_reads() {
+        let mut bench = Bench::new(&"CGT CAA ".repeat(4));
+        bench.cell.energy = 0.0;
+        for _ in 0..50 {
+            bench
+                .cell
+                .step(0.0, 1.0, &bench.dna, &bench.fold, &mut bench.rng);
+        }
+        assert!(bench.cell.chains[3].atoms.is_empty());
+        assert_eq!(bench.cell.ribosomes[0].head, 0);
     }
 
     #[test]

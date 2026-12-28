@@ -14,7 +14,8 @@ use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
 use std::f32::consts::TAU;
 use technogenesis_sim::{
-    ATOMS_PER_INSTRUCTION, Atom, Basin, Event, Fate, LifeForm, Ray, SIDES, Shape, Track, World,
+    ATOMS_PER_INSTRUCTION, Atom, Basin, Event, Fate, LifeForm, MAX_ENERGY, Ray, SIDES, Shape,
+    Track, World,
 };
 
 /// The water by night, and at noon.
@@ -284,11 +285,13 @@ struct Look {
 impl Look {
     fn of(life: &LifeForm) -> Self {
         let health = life.health();
+        let power = (life.cell.energy / (MAX_ENERGY * 0.4)).min(1.0);
         let mut look = Self {
             alpha: 1.0,
             scale: life.scale(),
-            saturation: life.traits.vividness,
-            lightness: 0.36 + 0.14 * health,
+            // Out of energy, it turns pale and dark.
+            saturation: life.traits.vividness * (0.25 + 0.75 * power),
+            lightness: 0.28 + 0.12 * health + 0.1 * power,
         };
         if let Some(dying) = life.dying {
             let p = dying.progress();
@@ -477,7 +480,9 @@ fn draw_mesh(
         // From afar, a speck of the same size whatever the zoom.
         let radius = ATOM_RADIUS.max(1.1 / zoom.magnification());
         if zoom.sees(loose.position, radius) {
-            let alpha = 0.3 + 0.7 * detail;
+            // Spent atoms are dim.
+            let power = if loose.charged { 1.0 } else { 0.3 };
+            let alpha = (0.3 + 0.7 * detail) * power;
             shapes.atom(loose.atom, loose.position, radius, loose.age, alpha);
         }
     }

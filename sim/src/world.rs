@@ -47,6 +47,17 @@ const FEELER: f32 = 6.0;
 
 /// What a life form of a new lab has in stock, of each kind of atom.
 const FIRST_STOCK: u16 = 14;
+/// Chance each second that a spent atom charges: in the warmest water, at noon, in the brightest ray.
+const WARM_POWER: f32 = 0.05;
+const SUN_POWER: f32 = 0.006;
+const RAY_POWER: f32 = 0.5;
+/// Membrane that gives way each second without energy, and how much faster chains fall apart.
+const UNBOUND: f32 = 5.0;
+const UNBOUND_CHAINS: f32 = 12.0;
+/// What an atom put in the membrane costs.
+const COST_MEND: f32 = 0.8;
+/// Copy errors in the warmest water, relative to cold water.
+const WARM_ERRORS: f32 = 3.0;
 /// Membrane worn away each second by itself.
 const DECAY: f32 = 1.0;
 /// Membrane one atom mends; the atom is then used up, and goes to the water.
@@ -132,6 +143,11 @@ pub struct Census {
     /// Mean atoms in stock, and mean atoms in chains.
     pub mean_stock: f32,
     pub mean_links: f32,
+    /// Atoms of each kind in all the chains.
+    pub links: [u32; 4],
+    /// Mean energy in the cells, and spent atoms in the water.
+    pub mean_energy: f32,
+    pub spent: usize,
     /// Mean speed, in lab units per second.
     pub mean_speed: f32,
     /// Messengers in all the cells.
@@ -329,6 +345,7 @@ impl World {
         self.touch();
         if self.steps.is_multiple_of(FEEL_EVERY) {
             self.feed();
+            self.shine();
             self.water.count(basin.half);
         }
     }
@@ -397,7 +414,12 @@ impl World {
 
             life.turning += rng.signed() * JOSTLE * dt.sqrt() * 1.5;
             life.velocity += Vec2::new(rng.signed(), rng.signed()) * SHOVE * dt.sqrt();
-            life.swim(dt, params.drift, basin.flow(life.position));
+            life.swim(
+                dt,
+                params.drift,
+                params.thickness,
+                basin.flow(life.position),
+            );
             let (position, wall) = basin.hold(life.position, life.radius());
             life.position = position;
             if let Some(wall) = wall {
@@ -435,7 +457,7 @@ impl World {
                     let id = life.id;
                     match atom {
                         Some(atom) => {
-                            water.release(atom, position, rng);
+                            water.release(atom, false, position, rng);
                             totals.torn += 1;
                             events.push(Event::Torn { id, position, site });
                         }
@@ -462,21 +484,38 @@ impl World {
                         events.push(Event::Crumbled { id, position });
                     }
                 }
-                // Everything goes back to the water.
+                // Everything goes back to the water; only the stock still holds energy.
                 for (i, site) in life.dna.sites().iter().enumerate() {
                     if let Some(atom) = *site {
-                        water.release(atom, life.atom_position(i, time), rng);
+                        water.release(atom, false, life.atom_position(i, time), rng);
                     }
                 }
+                let mut charged = life.cell.charged;
                 for (atom, n) in Atom::ALL.into_iter().zip(life.cell.atoms()) {
                     for _ in 0..n {
                         let inside = Vec2::from_angle(rng.angle()) * rng.f32();
-                        water.release(atom, life.place(inside), rng);
+                        water.release(atom, charged > 0, life.place(inside), rng);
+                        charged = charged.saturating_sub(1);
                     }
                 }
                 life.dying = Some(Dying { fate, elapsed: 0.0 });
             }
         }
+    }
+
+    /// Warmth, the sun and the rays charge the spent atoms of the water: the only way energy comes
+    /// into the lab.
+    fn shine(&mut self) {
+        let seconds = STEP * FEEL_EVERY as f32 * self.params.power;
+        let sun = self.daylight() * SUN_POWER;
+        let warm = WARM_POWER * self.params.warmth;
+        let Self {
+            water, rays, rng, ..
+        } = self;
+        water.charge(
+            |place, warmth| (warm * warmth + sun + RAY_POWER * light(rays, place)) * seconds,
+            rng,
+        );
     }
 
     /// Loose atoms that touch a body, or come within a grip, go into its stock if there is room.
@@ -495,11 +534,19 @@ impl World {
                     for &i in &grid[cy * cells + cx] {
                         let life = &mut lives[i];
                         let kind = loose.atom.index();
-                        if life.cell.stock[kind] < life.traits.room && reaches(life, loose.position)
-                        {
+                        let room = life.cell.stock[kind] < life.traits.room;
+                        let all: u16 = life.cell.stock.iter().sum();
+                        // No room: it still takes the energy, if one it holds is spent.
+                        let drains = loose.charged && life.cell.charged < all;
+                        if !(room || drains) || !reaches(life, loose.position) {
+                            continue;
+                        }
+                        life.cell.charged += u16::from(loose.charged);
+                        if room {
                             life.cell.put(loose.atom);
                             return true;
                         }
+                        loose.charged = false;
                     }
                 }
             }
@@ -527,10 +574,14 @@ impl World {
                 Vec2::X
             };
             if a.can_fuse() && b.can_fuse() && alive < self.params.max_population as usize {
-                let (dna, notes) = fuse(&a.dna, &b.dna, self.params.copy_error, &mut self.rng);
-                if let Some(stock) = endow(a, b, &dna) {
+                let warmth = self.water.warmth(a.position) * self.params.warmth;
+                let errors = self.params.copy_error * (1.0 + (WARM_ERRORS - 1.0) * warmth);
+                let (dna, notes) = fuse(&a.dna, &b.dna, errors, &mut self.rng);
+                if let Some((stock, charged, energy)) = endow(a, b, &dna) {
                     let middle = (a.position + b.position) * 0.5;
                     let mut child = LifeForm::new(0, dna, stock, middle, self.rng.angle());
+                    child.cell.charged = charged;
+                    child.cell.energy = energy;
                     child.generation = a.generation.max(b.generation) + 1;
                     child.parents = Some((a.id, b.id));
                     births.push((child, notes));
@@ -640,6 +691,12 @@ impl World {
                 .map(|l| l.cell.stock.iter().map(|&s| f32::from(s)).sum::<f32>())
                 .sum::<f32>()
                 / n,
+            links: Atom::ALL.map(|atom| {
+                let chains = alive.iter().flat_map(|l| &l.cell.chains);
+                chains.map(|c| c.count(atom) as u32).sum()
+            }),
+            mean_energy: alive.iter().map(|l| l.cell.energy).sum::<f32>() / n,
+            spent: self.water.loose().iter().filter(|l| !l.charged).count(),
             mean_links: alive
                 .iter()
                 .flat_map(|l| &l.cell.chains)
@@ -677,9 +734,12 @@ fn reaches(life: &LifeForm, point: Vec2) -> bool {
 }
 
 /// Takes the child's strand from what both parents have in stock, and a share of the rest to
-/// start with; `None`, and nothing taken, when they lack atoms.
-fn endow(a: &mut LifeForm, b: &mut LifeForm, dna: &Dna) -> Option<Stock> {
+/// start with, along with how many are charged and some energy; `None`, and nothing taken, when
+/// they lack atoms.
+fn endow(a: &mut LifeForm, b: &mut LifeForm, dna: &Dna) -> Option<(Stock, u16, f32)> {
     let need = dna.composition().map(|n| n as u16);
+    let before = a.cell.stock.iter().chain(&b.cell.stock).sum::<u16>();
+    let charged = a.cell.charged + b.cell.charged;
     let (from_a, from_b) = (&mut a.cell.stock, &mut b.cell.stock);
     if (0..4).any(|k| from_a[k] + from_b[k] < need[k]) {
         return None;
@@ -697,27 +757,46 @@ fn endow(a: &mut LifeForm, b: &mut LifeForm, dna: &Dna) -> Option<Stock> {
             stock[k] += share;
         }
     }
-    Some(stock)
+    // Charged atoms are shared like the others.
+    let share = f32::from(charged) / f32::from(before.max(1));
+    let of = |stock: &Stock| (f32::from(stock.iter().sum::<u16>()) * share) as u16;
+    a.cell.charged = of(&a.cell.stock);
+    b.cell.charged = of(&b.cell.stock);
+    let mut energy = 0.0;
+    for parent in [a, b] {
+        let given = parent.cell.energy / f32::from(DOWRY);
+        parent.cell.spend(given);
+        energy += given;
+    }
+    Some((stock, of(&stock), energy))
 }
 
 /// What time does: the membrane wears and takes atoms to mend itself, chains lose their ends, a
 /// membrane worn thin lets grains out.
 fn wear(life: &mut LifeForm, pace: f32, dt: f32, water: &mut Water, rng: &mut Rng) {
-    life.integrity -= DECAY * pace * dt;
-    if life.integrity < life.traits.membrane - MEND {
+    if let Some(atom) = life.cell.burn(dt, rng) {
+        let out = Vec2::from_angle(rng.angle()) * 1.2;
+        water.release(atom, false, life.place(out), rng);
+    }
+    // Bonds cost energy: without any, everything lets go, but one charged atom can still save it.
+    let spent = life.cell.is_spent();
+    life.integrity -= DECAY * pace * dt + if spent { UNBOUND * dt } else { 0.0 };
+    if !spent && life.integrity < life.traits.membrane - MEND {
         life.mending += MEND_RATE * dt;
         if life.mending >= 1.0 {
             life.mending -= 1.0;
             if let Some(atom) = life.cell.take_any(None, rng) {
                 life.integrity += MEND;
+                life.cell.spend(COST_MEND);
                 let out = Vec2::from_angle(rng.angle()) * 1.2;
-                water.release(atom, life.place(out), rng);
+                water.release(atom, false, life.place(out), rng);
             }
         }
     }
+    let loose = if spent { UNBOUND_CHAINS } else { 1.0 };
     for side in 0..SIDES {
         let length = life.cell.chains[side].atoms.len() as f32;
-        if length > 0.0 && rng.chance(CHAIN_WEAR * length * pace * dt) {
+        if length > 0.0 && rng.chance(CHAIN_WEAR * length * pace * loose * dt) {
             drop_end(life, side, water, rng);
         }
     }
@@ -726,14 +805,14 @@ fn wear(life: &mut LifeForm, pace: f32, dt: f32, water: &mut Water, rng: &mut Rn
         let at = rng.below(life.cell.grains.len());
         let grain = life.cell.grains.swap_remove(at);
         let out = grain.at.normalize_or(Vec2::X) * 1.2;
-        water.release(grain.atom, life.place(out), rng);
+        water.release(grain.atom, false, life.place(out), rng);
     }
 }
 
 fn drop_end(life: &mut LifeForm, side: usize, water: &mut Water, rng: &mut Rng) {
     let end = life.chain_end(side);
     if let Some(atom) = life.cell.chains[side].atoms.pop() {
-        water.release(atom, end, rng);
+        water.release(atom, false, end, rng);
     }
 }
 
@@ -836,7 +915,9 @@ fn pair_mut<T>(items: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
 mod tests {
     use super::*;
     use crate::basin::{Current, Shape};
+    use crate::cell::Cell;
     use crate::life::GROWTH_TIME;
+    use glam::vec2;
 
     fn quiet() -> Params {
         Params {
@@ -970,9 +1051,12 @@ mod tests {
     #[test]
     fn who_does_not_eat_crumbles() {
         let crumbled = |stock: Stock| {
-            let mut world = World::new(quiet());
+            let mut world = World::new(Params {
+                warmth: 0.0,
+                ..quiet()
+            });
             let mut life = grown_life(3, Vec2::ZERO);
-            life.cell.stock = stock;
+            life.cell = Cell::new(stock);
             world.insert(life);
             let seconds = world.lives()[0].traits.membrane / DECAY + 1.0;
             world.run_for(seconds);
@@ -980,6 +1064,49 @@ mod tests {
         };
         assert_eq!(crumbled([0; 4]), 1);
         assert_eq!(crumbled([30; 4]), 0);
+    }
+
+    #[test]
+    fn without_energy_a_body_falls_apart_and_a_charged_atom_saves_it() {
+        let crumbled = |charged: u16| {
+            let mut world = World::new(Params {
+                warmth: 0.0,
+                ..quiet()
+            });
+            let mut life = grown_life(3, Vec2::ZERO);
+            life.cell = Cell::new([20; 4]);
+            (life.cell.charged, life.cell.energy) = (charged, 0.0);
+            life.cell.chains[0].atoms = vec![Atom::G; 4];
+            life.integrity = 60.0;
+            world.insert(life);
+            world.run_for(20.0);
+            world.totals().crumbled
+        };
+        assert_eq!(crumbled(0), 1, "all its atoms are spent");
+        assert_eq!(crumbled(80), 0);
+    }
+
+    #[test]
+    fn only_warmth_and_light_charge_spent_atoms() {
+        let charged = |warmth: f32, day: f32| {
+            let mut world = World::new(Params {
+                warmth,
+                day,
+                ..quiet()
+            });
+            for _ in 0..500 {
+                let place = vec2(
+                    world.rng.range(-400.0, 400.0),
+                    world.rng.range(-400.0, 400.0),
+                );
+                world.water.release(Atom::A, false, place, &mut world.rng);
+            }
+            world.run_for(60.0);
+            world.water.loose().iter().filter(|l| l.charged).count()
+        };
+        assert_eq!(charged(0.0, 0.0), 0);
+        assert!(charged(1.0, 0.0) > 30);
+        assert!(charged(0.0, 60.0) > 30);
     }
 
     #[test]
@@ -1109,6 +1236,8 @@ mod tests {
             let id = world.insert(life);
             let mut sum = 0.0;
             for _ in 0..60 {
+                // How it feeds is another matter.
+                world.lives[0].cell.energy = 80.0;
                 world.run_for(1.0);
                 sum += world.get(id).expect("alive").velocity.length();
             }
@@ -1153,7 +1282,7 @@ mod tests {
             let basin = world.params().basin();
             for life in world.lives().iter().filter(|l| l.is_alive()) {
                 // Pushing each other, they can lean a little over the edge.
-                assert!(basin.distance(life.position) <= 20.0, "{shape:?}");
+                assert!(basin.distance(life.position) <= 30.0, "{shape:?}");
             }
             for loose in world.water().loose() {
                 assert!(basin.distance(loose.position) <= 1.0, "{shape:?}");

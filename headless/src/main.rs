@@ -62,7 +62,7 @@ async fn run(options: Options) -> ExitCode {
     drop(sender);
 
     println!(
-        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}",
+        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}",
         "seed",
         "time",
         "pop",
@@ -80,7 +80,9 @@ async fn run(options: Options) -> ExitCode {
         "chains",
         "speed",
         "copies",
-        "loose"
+        "loose",
+        "spent",
+        "energy"
     );
     let mut last: Vec<Report> = Vec::new();
     loop {
@@ -176,13 +178,20 @@ fn print_usage(report: &Report) {
         .map(|(i, share)| format!("{} {:.0} %", i.label_en(), share * 100.0))
         .collect();
     println!("{:>6} {}", report.seed, list.join(", "));
+    let links = report.census.links;
+    let all = links.iter().sum::<u32>().max(1) as f32;
+    let [push, feel, burn, grip] = links.map(|n| n as f32 / all * 100.0);
+    println!(
+        "{:>6} chains: push {push:.0} %, feel {feel:.0} %, burn {burn:.0} %, grip {grip:.0} %",
+        ""
+    );
 }
 
 fn print_report(report: &Report) {
     let c = &report.census;
     let t = &report.totals;
     println!(
-        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6.1} {:>6.2} {:>6.0} {:>6.1} {:>6.1} {:>6} {:>6}",
+        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6.1} {:>6.2} {:>6.0} {:>6.1} {:>6.1} {:>6} {:>6} {:>6} {:>6.0}",
         report.seed,
         report.time,
         c.population,
@@ -200,6 +209,8 @@ fn print_report(report: &Report) {
         c.mean_links,
         c.mean_speed,
         c.messengers,
-        c.loose
+        c.loose,
+        c.spent,
+        c.mean_energy
     );
 }
