@@ -91,6 +91,21 @@ impl Dna {
             .then_some(Self { sites })
     }
 
+    pub fn from_atoms(atoms: &[Atom]) -> Self {
+        Self {
+            sites: atoms.iter().copied().map(Some).collect(),
+        }
+    }
+
+    /// What a daughter strand is copied from: this one, on which rarely a few instructions come
+    /// twice, are skipped, or one is reversed.
+    pub fn model(&self, rng: &mut Rng) -> (Vec<Site>, FusionNotes) {
+        let mut sites = self.sites.clone();
+        let mut notes = FusionNotes::default();
+        rearrange(&mut sites, &mut notes, rng);
+        (sites, notes)
+    }
+
     pub fn sites(&self) -> &[Site] {
         &self.sites
     }
@@ -215,7 +230,7 @@ impl fmt::Debug for Dna {
     }
 }
 
-/// What happened while two strands were fused, for the lab to tell.
+/// What happened while a strand was copied, or two were fused, for the lab to tell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FusionNotes {
     /// Atoms miscopied before the strands met.
@@ -262,29 +277,32 @@ pub fn fuse(a: &Dna, b: &Dna, copy_error: f32, rng: &mut Rng) -> (Dna, FusionNot
         std::mem::swap(&mut from, &mut to);
     }
     sites.extend_from_slice(&from.sites[sites.len()..]);
+    rearrange(&mut sites, &mut notes, rng);
+    (Dna { sites }, notes)
+}
 
-    let length = |sites: &Vec<Site>| sites.len() / ATOMS_PER_INSTRUCTION;
+/// Rarely, a few instructions are written twice, lost, or one is reversed.
+fn rearrange(sites: &mut Vec<Site>, notes: &mut FusionNotes, rng: &mut Rng) {
+    let length = |sites: &[Site]| sites.len() / ATOMS_PER_INSTRUCTION;
     if rng.chance(DUPLICATION_CHANCE) {
-        let count = (1 + rng.below(4)).min(MAX_INSTRUCTIONS - length(&sites));
-        let start = rng.below(length(&sites) - count + 1) * ATOMS_PER_INSTRUCTION;
+        let count = (1 + rng.below(4)).min(MAX_INSTRUCTIONS - length(sites));
+        let start = rng.below(length(sites) - count + 1) * ATOMS_PER_INSTRUCTION;
         let end = start + count * ATOMS_PER_INSTRUCTION;
         let run = sites[start..end].to_vec();
         sites.splice(end..end, run);
         notes.duplicated = count as u32;
     }
     if rng.chance(DELETION_CHANCE) {
-        let count = (1 + rng.below(4)).min(length(&sites) - MIN_INSTRUCTIONS);
-        let start = rng.below(length(&sites) - count + 1) * ATOMS_PER_INSTRUCTION;
+        let count = (1 + rng.below(4)).min(length(sites) - MIN_INSTRUCTIONS);
+        let start = rng.below(length(sites) - count + 1) * ATOMS_PER_INSTRUCTION;
         sites.drain(start..start + count * ATOMS_PER_INSTRUCTION);
         notes.deleted = count as u32;
     }
     if rng.chance(INVERSION_CHANCE) {
-        let start = rng.below(length(&sites)) * ATOMS_PER_INSTRUCTION;
+        let start = rng.below(length(sites)) * ATOMS_PER_INSTRUCTION;
         sites[start..start + ATOMS_PER_INSTRUCTION].reverse();
         notes.inverted = 1;
     }
-
-    (Dna { sites }, notes)
 }
 
 #[cfg(test)]

@@ -2,12 +2,15 @@
 //! float there: what every life form is made of, eats, and gives back when it dies.
 
 use crate::basin::Basin;
+use crate::code::Op;
 use crate::dna::Atom;
 use crate::rng::Rng;
 use glam::Vec2;
 use std::f32::consts::TAU;
 
 pub const WARM_SPOTS: usize = 3;
+/// Seconds before a piece of code comes apart.
+const PIECE_LIFE: f32 = 45.0;
 /// Speed under which the water no longer slows a loose atom.
 const SETTLED: f32 = 2.0;
 /// Seconds before a body can take it in: torn out, it first flies away.
@@ -60,8 +63,20 @@ pub struct LooseAtom {
     pub age: f32,
 }
 
+/// A piece of a strand in the water, that a cell can take in and read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub id: u64,
+    pub code: Vec<Op>,
+    pub position: Vec2,
+    pub velocity: Vec2,
+    pub age: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Water {
+    pieces: Vec<Piece>,
+    next_piece: u64,
     spots: [WarmSpot; WARM_SPOTS],
     /// The spots' centers and radii now, set at each step.
     now: [(Vec2, f32); WARM_SPOTS],
@@ -76,6 +91,8 @@ impl Water {
     pub fn new(half: f32, rng: &mut Rng) -> Self {
         let spots = std::array::from_fn(|_| WarmSpot::random(rng));
         Self {
+            pieces: Vec::new(),
+            next_piece: 1,
             now: spots.map(|s| s.at(0.0, half)),
             spots,
             loose: Vec::new(),
@@ -87,6 +104,56 @@ impl Water {
 
     pub fn spots(&self) -> &[(Vec2, f32); WARM_SPOTS] {
         &self.now
+    }
+
+    pub fn pieces(&self) -> &[Piece] {
+        &self.pieces
+    }
+
+    /// Lets a piece of code go at this place.
+    pub fn shed(&mut self, code: Vec<Op>, position: Vec2, rng: &mut Rng) {
+        self.pieces.push(Piece {
+            id: self.next_piece,
+            code,
+            position,
+            velocity: Vec2::from_angle(rng.angle()) * rng.range(8.0, 20.0),
+            age: 0.0,
+        });
+        self.next_piece += 1;
+    }
+
+    /// Offers each piece, once its flight is over; those `wanted` takes leave the water. The old
+    /// ones come apart.
+    pub fn offer_pieces(&mut self, mut wanted: impl FnMut(&Piece) -> bool, rng: &mut Rng) {
+        let old;
+        (old, self.pieces) = std::mem::take(&mut self.pieces)
+            .into_iter()
+            .filter(|p| p.age < FLIGHT_TIME || !wanted(p))
+            .partition(|p| p.age >= PIECE_LIFE);
+        let old: Vec<Piece> = old;
+        for piece in old {
+            for atom in piece.code.iter().flat_map(|op| op.atoms()) {
+                self.release(atom, false, piece.position, rng);
+            }
+        }
+    }
+
+    /// Atoms at the places `ruin` gives a chance to are gone for good; returns how many.
+    pub fn destroy(&mut self, ruin: impl Fn(Vec2) -> f32, rng: &mut Rng) -> u64 {
+        let before = self.loose.len();
+        self.loose.retain(|l| {
+            let chance = ruin(l.position);
+            chance <= 0.0 || !rng.chance(chance)
+        });
+        (before - self.loose.len()) as u64
+    }
+
+    /// A new atom comes up, charged, from one of the warm spots.
+    pub fn well_up(&mut self, basin: &Basin, rng: &mut Rng) {
+        let (center, radius) = self.now[rng.below(WARM_SPOTS)];
+        let place = center + Vec2::from_angle(rng.angle()) * radius * rng.f32() * 0.6;
+        let (place, _) = basin.hold(place, 0.0);
+        self.sow(Atom::random(rng), place, rng);
     }
 
     pub fn loose(&self) -> &[LooseAtom] {
@@ -106,6 +173,14 @@ impl Water {
 
     pub fn step(&mut self, dt: f32, time: f64, basin: &Basin) {
         self.now = self.spots.map(|s| s.at(time, basin.half));
+        for piece in &mut self.pieces {
+            piece.age += dt;
+            piece.position += (piece.velocity + basin.flow(piece.position)) * dt;
+            if piece.velocity.length_squared() > SETTLED * SETTLED {
+                piece.velocity *= 1.0 - 1.5 * dt;
+            }
+            (piece.position, _) = basin.hold(piece.position, 0.0);
+        }
         for loose in &mut self.loose {
             loose.age += dt;
             loose.position += (loose.velocity + basin.flow(loose.position)) * dt;
@@ -191,11 +266,16 @@ impl Water {
         }
     }
 
-    /// How many loose atoms of each kind.
+    /// How many atoms of each kind, loose or in pieces.
     pub fn atoms(&self) -> [usize; 4] {
         let mut count = [0; 4];
         for loose in &self.loose {
             count[loose.atom.index()] += 1;
+        }
+        for op in self.pieces.iter().flat_map(|p| &p.code) {
+            for atom in op.atoms() {
+                count[atom.index()] += 1;
+            }
         }
         count
     }

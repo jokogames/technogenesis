@@ -21,8 +21,12 @@ pub struct Params {
     pub power: f32,
     /// How thick the water is: it holds bodies back.
     pub thickness: f32,
-    /// Loose atoms in the water when a lab opens. None is ever added after.
+    /// Loose atoms in the water when a lab opens.
     pub atoms: u32,
+    /// New atoms that come up from the warm spots each second.
+    pub springs: f32,
+    /// Nothing comes up while the lab holds this many atoms, those of the bodies included.
+    pub max_atoms: u32,
     /// No fusion makes a child beyond this many life forms.
     pub max_population: u32,
     /// Chance for each atom to be miscopied when two strands fuse.
@@ -61,6 +65,8 @@ impl Default for Params {
             power: 1.0,
             thickness: 1.0,
             atoms: 3_000,
+            springs: 12.0,
+            max_atoms: 15_000,
             max_population: 300,
             copy_error: 0.01,
             fusion_rest: 1.0,
@@ -107,6 +113,8 @@ pub enum Knob {
     Power,
     Thickness,
     Atoms,
+    Springs,
+    MaxAtoms,
     InitialPopulation,
     MaxPopulation,
     CopyError,
@@ -122,7 +130,7 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 20] = [
+    pub const ALL: [Knob; 22] = [
         Knob::Arena,
         Knob::Shape,
         Knob::Endless,
@@ -131,6 +139,8 @@ impl Knob {
         Knob::Power,
         Knob::Thickness,
         Knob::Atoms,
+        Knob::Springs,
+        Knob::MaxAtoms,
         Knob::InitialPopulation,
         Knob::MaxPopulation,
         Knob::CopyError,
@@ -155,6 +165,8 @@ impl Knob {
             Knob::Power => "Énergie de l'eau",
             Knob::Thickness => "Épaisseur de l'eau",
             Knob::Atoms => "Atomes dans l'eau",
+            Knob::Springs => "Atomes neufs par seconde",
+            Knob::MaxAtoms => "Atomes max",
             Knob::InitialPopulation => "Population de départ",
             Knob::MaxPopulation => "Population max",
             Knob::CopyError => "Erreurs de copie",
@@ -181,6 +193,8 @@ impl Knob {
             Knob::Power => "Energy in the water",
             Knob::Thickness => "Thickness of the water",
             Knob::Atoms => "Atoms in the water",
+            Knob::Springs => "New atoms per second",
+            Knob::MaxAtoms => "Max atoms",
             Knob::InitialPopulation => "Starting population",
             Knob::MaxPopulation => "Max population",
             Knob::CopyError => "Copy errors",
@@ -207,6 +221,8 @@ impl Knob {
             Knob::Power => (0.0, 5.0, 0.1),
             Knob::Thickness => (0.2, 5.0, 0.1),
             Knob::Atoms => (0.0, 12_000.0, 500.0),
+            Knob::Springs => (0.0, 60.0, 2.0),
+            Knob::MaxAtoms => (1_000.0, 40_000.0, 1_000.0),
             Knob::InitialPopulation => (2.0, 400.0, 10.0),
             Knob::MaxPopulation => (10.0, 800.0, 25.0),
             Knob::CopyError => (0.0, 0.2, 0.005),
@@ -237,6 +253,8 @@ impl Knob {
             Knob::Power => params.power,
             Knob::Thickness => params.thickness,
             Knob::Atoms => params.atoms as f32,
+            Knob::Springs => params.springs,
+            Knob::MaxAtoms => params.max_atoms as f32,
             Knob::InitialPopulation => params.initial_population as f32,
             Knob::MaxPopulation => params.max_population as f32,
             Knob::CopyError => params.copy_error,
@@ -265,6 +283,8 @@ impl Knob {
             Knob::Power => params.power = value,
             Knob::Thickness => params.thickness = value,
             Knob::Atoms => params.atoms = value.round() as u32,
+            Knob::Springs => params.springs = value,
+            Knob::MaxAtoms => params.max_atoms = value.round() as u32,
             Knob::InitialPopulation => params.initial_population = value.round() as u32,
             Knob::MaxPopulation => params.max_population = value.round() as u32,
             Knob::CopyError => params.copy_error = value,
@@ -304,6 +324,8 @@ impl Knob {
             Knob::Day if value == 0.0 => pick("none", "aucun"),
             Knob::Day => format!("{value:.0} s"),
             Knob::Atoms
+            | Knob::Springs
+            | Knob::MaxAtoms
             | Knob::Arena
             | Knob::InitialPopulation
             | Knob::MaxPopulation
@@ -336,6 +358,8 @@ impl Knob {
             Knob::Power => "power",
             Knob::Thickness => "thickness",
             Knob::Atoms => "atoms",
+            Knob::Springs => "springs",
+            Knob::MaxAtoms => "max-atoms",
             Knob::InitialPopulation => "population",
             Knob::MaxPopulation => "max-population",
             Knob::CopyError => "copy-error",

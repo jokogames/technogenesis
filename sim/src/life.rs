@@ -1,13 +1,16 @@
 //! A life form: a strand of DNA, the cell that lives by it, and the body the water carries. The
 //! chains planted in its membrane push it: that is all the movement there is.
 
-use crate::cell::{Cell, STRAND_SHARE, Stock, side_direction};
+use crate::cell::{Cell, PLATES, STRAND_SHARE, Stock, side_direction};
 use crate::dna::Dna;
 use crate::fold::fold;
 use crate::traits::Traits;
 use glam::Vec2;
 
 pub type LifeId = u64;
+
+/// Plates a membrane needs to hold.
+pub const FEWEST_PLATES: usize = 9;
 
 /// Seconds a newborn takes to reach its full size; it cannot fuse before.
 pub const GROWTH_TIME: f32 = 4.0;
@@ -65,10 +68,8 @@ pub struct LifeForm {
     /// Radians per second.
     pub turning: f32,
     pub age: f32,
-    /// What is left of the membrane, from 0 to `traits.membrane`.
-    pub integrity: f32,
-    /// Part of the next atom the membrane takes to mend itself, from 0 to 1.
-    pub mending: f32,
+    /// Harm on its way to break the next plate off the membrane, from 0 to 1.
+    pub strain: f32,
     /// Seconds before it can fuse again.
     pub rest: f32,
     /// Seconds since a ray last touched its membrane.
@@ -88,7 +89,6 @@ impl LifeForm {
         let traits = Traits::of(&dna);
         Self {
             id,
-            integrity: traits.membrane,
             rest: traits.fusion_rest,
             fold: fold(dna.sites()),
             dna,
@@ -99,7 +99,7 @@ impl LifeForm {
             rotation,
             turning: 0.0,
             age: 0.0,
-            mending: 0.0,
+            strain: 0.0,
             since_ray: f32::INFINITY,
             generation: 0,
             parents: None,
@@ -140,7 +140,12 @@ impl LifeForm {
 
     /// What is left of the membrane, from 0 to 1.
     pub fn health(&self) -> f32 {
-        (self.integrity / self.traits.membrane).clamp(0.0, 1.0)
+        self.cell.plates() as f32 / PLATES as f32
+    }
+
+    /// Whether the membrane has too many holes to hold anything.
+    pub fn is_open(&self) -> bool {
+        self.cell.plates() < FEWEST_PLATES
     }
 
     /// Every atom it is made of: its strand's and what is inside.
@@ -161,16 +166,14 @@ impl LifeForm {
         }
     }
 
-    /// Makes the body again after the strand changed; the membrane keeps its share of wear, and
-    /// its outline.
+    /// Makes the body again after the strand changed; the membrane keeps its
+    /// outline.
     pub fn express(&mut self) {
-        let health = self.health();
         let phases = self.traits.phases;
         self.traits = Traits {
             phases,
             ..Traits::of(&self.dna)
         };
-        self.integrity = self.traits.membrane * health;
     }
 
     /// The radius the folded strand takes in the body now.
@@ -286,10 +289,10 @@ mod tests {
     #[test]
     fn a_change_of_strand_keeps_the_wear() {
         let mut life = still();
-        life.integrity *= 0.5;
+        life.cell.wall[0] = None;
         life.dna.tear(0);
         life.express();
-        assert!((life.health() - 0.5).abs() < 1e-4);
+        assert!((life.health() - 23.0 / 24.0).abs() < 1e-4);
     }
 
     #[test]

@@ -22,6 +22,7 @@ struct Report {
     time: f64,
     census: Census,
     totals: Totals,
+    atoms: usize,
     /// Each instruction's share of all the codes.
     usage: [f32; INSTRUCTION_COUNT],
     done: bool,
@@ -62,7 +63,7 @@ async fn run(options: Options) -> ExitCode {
     drop(sender);
 
     println!(
-        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}",
+        "{:>6} {:>8} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}",
         "seed",
         "time",
         "pop",
@@ -82,7 +83,12 @@ async fn run(options: Options) -> ExitCode {
         "copies",
         "loose",
         "spent",
-        "energy"
+        "energy",
+        "split",
+        "pieces",
+        "virus",
+        "taken",
+        "atoms"
     );
     let mut last: Vec<Report> = Vec::new();
     loop {
@@ -141,6 +147,7 @@ fn run_lab(
         time: world.time(),
         census: world.census(),
         totals: world.totals(),
+        atoms: world.atoms().iter().sum(),
         usage: usage(world),
         done,
     };
@@ -191,7 +198,7 @@ fn print_report(report: &Report) {
     let c = &report.census;
     let t = &report.totals;
     println!(
-        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6.1} {:>6.2} {:>6.0} {:>6.1} {:>6.1} {:>6} {:>6} {:>6} {:>6.0}",
+        "{:>6} {:>7.0}s {:>6} {:>7.2} {:>6} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>6.1} {:>6.2} {:>6.0} {:>6.1} {:>6.1} {:>6} {:>6} {:>6} {:>6.0} {:>6} {:>6} {:>6} {:>6} {:>6}",
         report.seed,
         report.time,
         c.population,
@@ -211,6 +218,11 @@ fn print_report(report: &Report) {
         c.messengers,
         c.loose,
         c.spent,
-        c.mean_energy
+        c.mean_energy,
+        t.divisions,
+        c.pieces,
+        c.viruses,
+        t.taken_in,
+        report.atoms
     );
 }

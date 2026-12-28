@@ -14,8 +14,8 @@ use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
 use std::f32::consts::TAU;
 use technogenesis_sim::{
-    ATOMS_PER_INSTRUCTION, Atom, Basin, Event, Fate, LifeForm, MAX_ENERGY, Ray, SIDES, Shape,
-    Track, World,
+    ATOMS_PER_INSTRUCTION, Atom, Basin, Event, Fate, LifeForm, MAX_ENERGY, Op, PLATES, Ray, SIDES,
+    Shape, Track, World, plate_angle,
 };
 
 /// The water by night, and at noon.
@@ -370,7 +370,7 @@ fn chains(shapes: &mut Shapes, life: &LifeForm, time: f32, detail: f32, alpha: f
 }
 
 /// What works inside: grains, messengers, and the ribosomes on their line.
-fn insides(shapes: &mut Shapes, life: &LifeForm, alpha: f32) {
+fn insides(shapes: &mut Shapes, life: &LifeForm, time: f32, alpha: f32) {
     let body = life.radius();
     let atom = life.strand_radius() * 0.42 / (life.fold.len() as f32).sqrt();
     let disc = |center: Vec2, radius: f32| -> Vec<Vec2> {
@@ -391,19 +391,33 @@ fn insides(shapes: &mut Shapes, life: &LifeForm, alpha: f32) {
     }
     for messenger in &life.cell.messengers {
         let start = life.place(messenger.at);
-        let atoms: Vec<Atom> = messenger.code.iter().flat_map(|op| op.atoms()).collect();
-        let place = |i: usize| {
-            // Most of a circle: it stays small, and its two ends show.
-            let turn = i as f32 / atoms.len() as f32 * TAU * 0.8;
-            let ring = atoms.len() as f32 * atom * 1.6 / (TAU * 0.8);
-            start + Vec2::from_angle(life.rotation + messenger.id as f32 + turn) * ring
-        };
-        for i in 1..atoms.len() {
-            let color = Color::srgba(1.0, 1.0, 1.0, 0.5 * alpha);
-            shapes.line(place(i - 1), place(i), atom * 0.4, linear(color));
+        let turn = life.rotation + messenger.id as f32;
+        thread(shapes, &messenger.code, start, turn, atom * 0.7, alpha);
+    }
+    // The membrane, plate by plate, and the daughter strand that grows along it.
+    for (plate, kind) in life.cell.wall.iter().enumerate() {
+        if let Some(kind) = *kind {
+            let angle = plate_angle(plate);
+            let edge = life.traits.outline_factor(angle, time);
+            let at = life.place(Vec2::from_angle(angle) * edge);
+            shapes.atom(kind, at, body * 0.05, angle + life.rotation, alpha);
         }
-        for (i, &kind) in atoms.iter().enumerate() {
-            shapes.atom(kind, place(i), atom * 0.7, i as f32, alpha);
+    }
+    if let Some(daughter) = &life.cell.daughter {
+        let whole = life.fold.len().max(daughter.atoms.len()) as f32;
+        let place = |i: usize| life.place(Vec2::from_angle(i as f32 / whole * TAU * 0.95) * 0.76);
+        for i in 1..daughter.atoms.len() {
+            let color = Color::srgba(1.0, 0.95, 0.7, 0.6 * alpha);
+            shapes.line(place(i - 1), place(i), body * 0.02, linear(color));
+        }
+        for (i, &kind) in daughter.atoms.iter().enumerate() {
+            shapes.atom(
+                kind,
+                place(i),
+                (body * 2.0 / whole).min(body * 0.045),
+                i as f32,
+                alpha,
+            );
         }
     }
     for ribosome in &life.cell.ribosomes {
@@ -462,6 +476,23 @@ fn warmth(shapes: &mut Shapes, world: &World, basin: &Basin) {
     }
 }
 
+/// A piece of code, as most of a circle: it stays small, and its two ends show.
+fn thread(shapes: &mut Shapes, code: &[Op], center: Vec2, turn: f32, size: f32, alpha: f32) {
+    let atoms: Vec<Atom> = code.iter().flat_map(|op| op.atoms()).collect();
+    let ring = atoms.len() as f32 * size * 2.3 / (TAU * 0.8);
+    let place = |i: usize| {
+        let along = i as f32 / atoms.len() as f32 * TAU * 0.8;
+        center + Vec2::from_angle(turn + along) * ring
+    };
+    for i in 1..atoms.len() {
+        let color = Color::srgba(1.0, 1.0, 1.0, 0.5 * alpha);
+        shapes.line(place(i - 1), place(i), size * 0.55, linear(color));
+    }
+    for (i, &kind) in atoms.iter().enumerate() {
+        shapes.atom(kind, place(i), size, i as f32, alpha);
+    }
+}
+
 fn draw_mesh(
     lab: Res<Lab>,
     zoom: Res<Zoom>,
@@ -484,6 +515,22 @@ fn draw_mesh(
             let power = if loose.charged { 1.0 } else { 0.3 };
             let alpha = (0.3 + 0.7 * detail) * power;
             shapes.atom(loose.atom, loose.position, radius, loose.age, alpha);
+        }
+    }
+
+    for piece in world.water().pieces() {
+        let size = ATOM_RADIUS.max(1.1 / zoom.magnification());
+        if zoom.sees(piece.position, size * 8.0) {
+            let turn = piece.id as f32 + piece.age * 0.2;
+            let alpha = 0.6 + 0.4 * detail;
+            thread(
+                &mut shapes,
+                &piece.code,
+                piece.position,
+                turn,
+                size * 0.7,
+                alpha,
+            );
         }
     }
 
@@ -518,7 +565,7 @@ fn draw_mesh(
         }
         if detail > 0.0 && life.is_alive() {
             strand(&mut shapes, life, time, detail * look.alpha);
-            insides(&mut shapes, life, detail);
+            insides(&mut shapes, life, time, detail);
         }
         if detail >= 1.0 {
             continue;
@@ -633,7 +680,13 @@ fn draw_lines(lab: Res<Lab>, zoom: Res<Zoom>, real: Res<Time<Real>>, mut gizmos:
             }
         } else {
             rim.push(rim[0]);
-            gizmos.linestrip_2d(rim, color);
+            // Open where a plate is missing.
+            let points = rim.len() - 1;
+            for (k, pair) in rim.windows(2).enumerate() {
+                if life.cell.wall[k * PLATES / points].is_some() {
+                    gizmos.line_2d(pair[0], pair[1], color);
+                }
+            }
         }
     }
 

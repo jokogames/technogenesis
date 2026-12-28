@@ -9,9 +9,16 @@ Téléchargements (Windows, Linux, macOS, Android) sur la
 
 ## Ce qu'il y a dedans
 
-- **Des atomes, jamais créés ni perdus** : quatre sortes (A, C, G, T), comptées à l'ouverture du
-  labo. Tout en est fait, et une forme qui disparaît les rend à l'eau. Sans rayon, la population se
-  limite toute seule : chacune prend ses atomes aux autres.
+- **Des atomes** de quatre sortes (A, C, G, T). Tout en est fait, et une forme qui disparaît les rend
+  à l'eau : la population se limite toute seule, chacune prend ses atomes aux autres. Les rayons en
+  détruisent, les zones chaudes en apportent de nouveaux, jusqu'à un maximum réglable.
+- **Une membrane** de 24 plaques, un atome chacune. Elle se troue, et ce sont les grains relâchés
+  par le code qui la rebouchent.
+- **Une instruction pour toutes les copies** : quelques instructions copiées font un messager, le brin
+  entier fait une fille, et la cellule se coupe en deux. Un messager qui se copie lui-même est un
+  virus, sans que rien ne l'ait prévu.
+- **Des bouts de code dans l'eau** : ils sortent par les trous d'une membrane ou d'une forme morte, et
+  entrent dans une autre, qui les lit.
 - **Un ADN qui est un programme** : trois atomes font une instruction. Aucune ne parle de nager ou
   de tourner :
 
@@ -20,7 +27,7 @@ Téléchargements (Windows, Linux, macOS, Android) sur la
   | **A** compte | compte les grains *x* | ajoute *n* | retire *n* | divise par *n* |
   | **C** fabrique | accroche l'atome *x* | relâche des grains *x* | vise le côté *x* | accorde sur *x* |
   | **G** compare | si charge ≥ *n* | si charge < *n* | si un grain *x* | si aucun grain *x* |
-  | **T** conduit | repère *x* | saute au repère *x* | attend un grain *x* | copie jusqu'au repère *x* |
+  | **T** conduit | repère *x* | saute au repère *x* | attend un grain *x* | copie jusqu'au repère *x*, ou tout |
 
 - **Des ribosomes** : les fils d'exécution. L'un glisse sur le brin, l'autre lit les messagers,
   des copies de quelques instructions. On les voit avancer en zoomant.
@@ -38,12 +45,12 @@ Téléchargements (Windows, Linux, macOS, Android) sur la
   fin ; calme, traversée d'un courant ou en tourbillon ; de 300 à 3 000 unités de large. Le jour et la
   nuit s'y suivent, et des zones chaudes s'y promènent : on y lit son code plus vite, mais la chaleur
   décroche des atomes. On règle aussi son énergie et son épaisseur.
-- **La naissance** : deux formes adultes et reposées qui se touchent en font une nouvelle, si elles
-  ont à elles deux les atomes de son brin. Les deux brins sont copiés avec quelques erreurs et
+- **La fusion** : deux formes adultes et reposées qui se touchent en font aussi une nouvelle, si elles
+  ont à elles deux les atomes de son brin et de sa membrane. Les deux brins sont copiés avec quelques erreurs et
   croisés ; plus rarement, des instructions sont écrites deux fois, perdues ou inversées.
 - **Les rayons** : des bandes de lumière usent les membranes jusqu'à les rompre, cassent les
   chaînes, décrochent les ribosomes, et changent ou arrachent les atomes des brins.
-- **L'usure** : une membrane se répare avec les atomes en stock. Une forme qui ne mange plus se
+- **L'usure** : une membrane perd ses plaques, une chaîne ses atomes. Une forme qui ne mange plus se
   désagrège. Personne ne meurt de vieillesse.
 
 Dans le labo : **Espace** met en pause, **+ / −** change la vitesse (×¼ à ×64), **N** lance un

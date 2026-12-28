@@ -34,7 +34,8 @@ pub enum Instruction {
     Jump,
     /// Stays here until a grain `x` comes, and takes it.
     Wait,
-    /// Copies what follows, up to the marker `x`, as a messenger, and goes on after it.
+    /// Copies what follows, up to the marker `x`, as a messenger, and goes on after it. With no
+    /// such marker ahead, copies the whole line: a strand makes a daughter strand.
     Copy,
 }
 
@@ -231,6 +232,18 @@ pub fn find_marker(
     (0..length)
         .map(|k| (from + k) % length)
         .find(|&at| read(at) == Some(marker))
+}
+
+/// Whether a piece of code makes copies of itself when read: it has a copy to a marker it does not
+/// hold further on.
+pub fn copies_itself(code: &[Op]) -> bool {
+    code.iter().enumerate().any(|(at, op)| {
+        let marker = Op {
+            instruction: Instruction::Marker,
+            atom: op.atom,
+        };
+        op.instruction == Instruction::Copy && !code[at + 1..].contains(&marker)
+    })
 }
 
 #[cfg(test)]

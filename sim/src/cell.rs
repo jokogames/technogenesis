@@ -7,18 +7,25 @@
 //! atoms at its end. A chain that feels excites itself and releases grains of its kind; a grain that
 //! drifts onto a chain tuned to it excites it too. Where things are is how they are wired.
 //!
+//! The membrane is a ring of plates, one atom each. What falls off leaves a hole: a grain that drifts
+//! there plugs it, a messenger that drifts there gets out. A strand told to copy itself whole grows a
+//! daughter, atom by atom, and the cell can then split in two.
+//!
 //! No atom is ever made or lost here: everything is built from the stock and goes back to it.
 //! Energy is: everything done costs some, and without it the ribosomes stop and bonds let go.
 
 use crate::code::{ATOMS_PER_INSTRUCTION, Instruction, Op, find_marker};
-use crate::dna::{Atom, Dna};
+use crate::dna::{Atom, Dna, FusionNotes, Site};
 use crate::rng::Rng;
 use glam::Vec2;
+use std::f32::consts::TAU;
 
 pub const SIDES: usize = 4;
 /// Atoms in the longest chain.
 pub const MAX_CHAIN: usize = 6;
 pub const MAX_GRAINS: usize = 24;
+/// Atoms in a whole membrane, one for each plate, from the front and counterclockwise.
+pub const PLATES: usize = 24;
 pub const MAX_MESSENGERS: usize = 3;
 /// Instructions in the longest messenger.
 pub const MAX_COPY: usize = 12;
@@ -59,6 +66,15 @@ const COST_BOND: f32 = 0.2;
 const COST_PUSH: f32 = 0.35;
 const COST_LIFE: f32 = 0.5;
 const COST_LINK: f32 = 0.01;
+const COST_PLUG: f32 = 0.3;
+/// Atoms a daughter strand takes each second.
+const COPYING: f32 = 3.0;
+/// Holes that loose atoms of the stock plug by chance each second, with no grain at all.
+const CHANCE_PLUG: f32 = 0.08;
+/// How far from the center something is at the membrane.
+const AT_THE_EDGE: f32 = 0.72;
+/// Atoms each half keeps in stock, at least, when a cell splits.
+const HALF: u16 = 20;
 const MESSENGER_LIFE: f32 = 25.0;
 const MESSENGER_READS: u8 = 4;
 
@@ -122,6 +138,37 @@ pub struct Messenger {
     pub reads: u8,
 }
 
+/// A strand being copied whole: what it is copied from, and the atoms already in place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Daughter {
+    model: Vec<Site>,
+    pub atoms: Vec<Atom>,
+    pub notes: FusionNotes,
+    progress: f32,
+}
+
+impl Daughter {
+    /// From 0 to 1.
+    pub fn share(&self) -> f32 {
+        self.atoms.len() as f32 / self.model.len().max(1) as f32
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.atoms.len() == self.model.len()
+    }
+}
+
+/// The plate of the membrane in this direction.
+pub fn plate_at(local: Vec2) -> usize {
+    let turn = local.to_angle().rem_euclid(TAU) / TAU;
+    ((turn * PLATES as f32) as usize).min(PLATES - 1)
+}
+
+/// The middle of a plate, as an angle from the front.
+pub fn plate_angle(plate: usize) -> f32 {
+    (plate as f32 + 0.5) / PLATES as f32 * TAU
+}
+
 /// What a ribosome is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Track {
@@ -178,9 +225,14 @@ pub struct Cell {
     /// How many atoms of the stock hold energy, whatever their kind.
     pub charged: u16,
     pub energy: f32,
+    /// The membrane; `None` is a hole.
+    pub wall: [Option<Atom>; PLATES],
     pub chains: [Chain; SIDES],
     pub grains: Vec<Grain>,
     pub messengers: Vec<Messenger>,
+    /// Messengers on their way out, for the water to take.
+    pub leaving: Vec<Messenger>,
+    pub daughter: Option<Daughter>,
     /// The first reads the strand, the second the messengers.
     pub ribosomes: [Ribosome; 2],
     next_messenger: u32,
@@ -192,9 +244,12 @@ impl Cell {
             charged: stock.iter().sum(),
             energy: MAX_ENERGY * 0.6,
             stock,
+            wall: std::array::from_fn(|k| Some(Atom::from_index(k))),
             chains: Default::default(),
             grains: Vec::new(),
             messengers: Vec::new(),
+            leaving: Vec::new(),
+            daughter: None,
             ribosomes: [Ribosome::on(Track::Strand), Ribosome::on(Track::Free)],
             next_messenger: 1,
         }
@@ -208,8 +263,12 @@ impl Cell {
         let copies = self
             .messengers
             .iter()
+            .chain(&self.leaving)
             .flat_map(|m| m.code.iter().flat_map(|op| op.atoms()));
-        for atom in chains.chain(grains).chain(copies) {
+        let wall = self.wall.iter().copied().flatten();
+        let daughter = self.daughter.iter().flat_map(|d| d.atoms.iter().copied());
+        let held = chains.chain(grains).chain(copies);
+        for atom in held.chain(wall).chain(daughter) {
             all[atom.index()] += 1;
         }
         all
@@ -277,9 +336,96 @@ impl Cell {
         Some(atom)
     }
 
+    /// Plates still in place.
+    pub fn plates(&self) -> usize {
+        self.wall.iter().flatten().count()
+    }
+
+    fn plug(&mut self, plate: usize, atom: Atom) {
+        self.wall[plate] = Some(atom);
+        self.spend(COST_PLUG);
+    }
+
+    /// A piece of code from outside joins the messengers; false when there are enough.
+    pub fn receive(&mut self, code: &[Op], at: Vec2) -> bool {
+        let room = self.messengers.len() < MAX_MESSENGERS;
+        if room {
+            self.messengers.push(Messenger {
+                id: self.next_messenger,
+                code: code.to_vec(),
+                at: at.clamp_length_max(INNER * 0.6),
+                age: 0.0,
+                reads: 0,
+            });
+            self.next_messenger += 1;
+        }
+        room
+    }
+
+    /// Splits in two once the daughter strand is whole and the stock holds a second membrane:
+    /// returns the daughter strand and the cell around it. Each messenger goes to either side.
+    pub fn split(&mut self, rng: &mut Rng) -> Option<(Dna, FusionNotes, Cell)> {
+        let all: u16 = self.stock.iter().sum();
+        let ready = self.daughter.as_ref().is_some_and(Daughter::is_whole);
+        if !ready || self.is_spent() || all < PLATES as u16 + HALF * 2 {
+            return None;
+        }
+        let daughter = self.daughter.take()?;
+        let share = f32::from(self.charged) / f32::from(all);
+        let mut wall = [None; PLATES];
+        for plate in &mut wall {
+            *plate = self.take_any(None, rng);
+        }
+        let stock = self.stock.map(|n| n / 2);
+        for (have, given) in self.stock.iter_mut().zip(stock) {
+            *have -= given;
+        }
+        let charged = |stock: &Stock| (f32::from(stock.iter().sum::<u16>()) * share) as u16;
+        self.charged = charged(&self.stock);
+        self.energy *= 0.5;
+        let mut cell = Cell::new(stock);
+        (cell.wall, cell.charged, cell.energy) = (wall, charged(&stock), self.energy);
+        let (kept, given) = self.messengers.drain(..).partition(|_| rng.chance(0.5));
+        (self.messengers, cell.messengers) = (kept, given);
+        cell.next_messenger = self.next_messenger;
+        Some((Dna::from_atoms(&daughter.atoms), daughter.notes, cell))
+    }
+
+    /// The daughter strand takes the next atoms of its model from the stock, with a chance of
+    /// `errors` for each to be another one. A hole of the model is filled at random.
+    fn grow_daughter(&mut self, dt: f32, errors: f32, rng: &mut Rng) {
+        let Some(mut daughter) = self.daughter.take() else {
+            return;
+        };
+        daughter.progress += COPYING * dt;
+        while daughter.progress >= 1.0 && !daughter.is_whole() {
+            let faithful = daughter.model[daughter.atoms.len()].filter(|_| !rng.chance(errors));
+            let atom = faithful.unwrap_or_else(|| Atom::random(rng));
+            if !self.take(atom) {
+                // It waits for that atom.
+                daughter.progress = 1.0;
+                break;
+            }
+            self.spend(COST_BOND);
+            daughter.progress -= 1.0;
+            let place = daughter.atoms.len();
+            daughter.notes.copy_errors += u32::from(daughter.model[place] != Some(atom));
+            daughter.atoms.push(atom);
+        }
+        self.daughter = Some(daughter);
+    }
+
     /// One moment of the life inside. `reading` is how many instructions each ribosome gets
-    /// through in this time.
-    pub fn step(&mut self, dt: f32, reading: f32, dna: &Dna, fold: &[Vec2], rng: &mut Rng) {
+    /// through in this time, `errors` the chance to miscopy each atom of a daughter strand.
+    pub fn step(
+        &mut self,
+        dt: f32,
+        reading: f32,
+        errors: f32,
+        dna: &Dna,
+        fold: &[Vec2],
+        rng: &mut Rng,
+    ) {
         let links: usize = self.chains.iter().map(|c| c.atoms.len()).sum();
         let pushing: f32 = self.chains.iter().map(Chain::push).sum();
         self.spend((COST_LIFE + COST_LINK * links as f32 + COST_PUSH * pushing) * dt);
@@ -291,6 +437,13 @@ impl Cell {
             }
         } else {
             self.feel(dt, rng);
+            self.grow_daughter(dt, errors, rng);
+            if rng.chance(CHANCE_PLUG * dt)
+                && let Some(hole) = self.wall.iter().position(Option::is_none)
+                && let Some(atom) = self.take_any(None, rng)
+            {
+                self.plug(hole, atom);
+            }
         }
         self.drift(dt, rng);
         for i in 0..self.ribosomes.len() {
@@ -353,13 +506,34 @@ impl Cell {
             grain.age += dt;
             grain.at = wander(grain.at, GRAIN_DRIFT);
         }
+        let mut plugged = 0;
         let Self {
             grains,
             chains,
             stock,
+            wall,
+            messengers,
+            leaving,
             ..
         } = self;
+        // Through a hole, or carried by a chain that grips it and pushes.
+        let (out, kept) = messengers.drain(..).partition(|m| {
+            let hole = m.at.length() > AT_THE_EDGE && wall[plate_at(m.at)].is_none();
+            hole || (0..SIDES).any(|side| {
+                chains[side].push() > 0.0
+                    && chains[side].count(Atom::T) > 0
+                    && m.at.distance(side_direction(side) * INNER) < TOUCH
+            })
+        });
+        *messengers = kept;
+        leaving.extend::<Vec<Messenger>>(out);
         grains.retain(|grain| {
+            let plate = &mut wall[plate_at(grain.at)];
+            if grain.at.length() > AT_THE_EDGE && plate.is_none() {
+                *plate = Some(grain.atom);
+                plugged += 1;
+                return false;
+            }
             // Only a chain that can beat has a use for a grain.
             let touched = (0..SIDES).find(|&side| {
                 let chain = &chains[side];
@@ -377,6 +551,7 @@ impl Cell {
             }
             !gone
         });
+        self.spend(COST_PLUG * plugged as f32);
     }
 
     /// Messengers read enough, or too old, go back to the stock.
@@ -420,7 +595,16 @@ impl Cell {
             match ribosome.track {
                 Track::Strand => {
                     let length = dna.instructions();
-                    self.execute(ribosome, |at| dna.read(at), length, rng);
+                    let whole = self.execute(ribosome, |at| dna.read(at), length, rng);
+                    if whole && self.daughter.is_none() {
+                        let (model, notes) = dna.model(rng);
+                        self.daughter = Some(Daughter {
+                            atoms: Vec::with_capacity(model.len()),
+                            model,
+                            notes,
+                            progress: 0.0,
+                        });
+                    }
                     ribosome.head %= length;
                 }
                 Track::Messenger(id) => {
@@ -429,7 +613,10 @@ impl Cell {
                         return;
                     };
                     let code = messenger.code.clone();
-                    self.execute(ribosome, |at| code.get(at).copied(), code.len(), rng);
+                    let read = |at: usize| code.get(at).copied();
+                    if self.execute(ribosome, read, code.len(), rng) {
+                        self.copy(0..code.len(), read, ribosome.at, rng);
+                    }
                     if ribosome.head >= code.len() {
                         if let Some(m) = self.messengers.iter_mut().find(|m| m.id == id) {
                             m.reads += 1;
@@ -444,18 +631,18 @@ impl Cell {
     }
 
     /// Does what the instruction under the ribosome says, and moves on; the head may end up past
-    /// the end of the line.
+    /// the end of the line. Returns whether the whole line is to be copied.
     fn execute(
         &mut self,
         ribosome: &mut Ribosome,
         read: impl Fn(usize) -> Option<Op>,
         length: usize,
         rng: &mut Rng,
-    ) {
+    ) -> bool {
         let head = ribosome.head;
         // Unreadable: it slides over it.
         ribosome.head = head + 1;
-        let Some(op) = read(head) else { return };
+        let Some(op) = read(head) else { return false };
         let (atom, number) = (op.atom, op.number());
         let mut unless = |condition: bool| {
             if !condition {
@@ -506,9 +693,11 @@ impl Cell {
                 }
             }
             Instruction::Copy => {
-                // Only a marker further on the line: a copy never goes round the end.
-                let end = find_marker(&read, length, head + 1, atom).filter(|&m| m > head + 1);
-                if let Some(end) = end
+                // Only a marker further on the line: a copy never goes round the end. With none
+                // there, the line is copied whole.
+                let end = find_marker(&read, length, head + 1, atom).filter(|&m| m > head);
+                let Some(end) = end else { return true };
+                if end > head + 1
                     && end - head - 1 <= MAX_COPY
                     && self.copy(head + 1..end, &read, ribosome.at, rng)
                 {
@@ -516,6 +705,7 @@ impl Cell {
                 }
             }
         }
+        false
     }
 
     /// Makes a messenger of these instructions; false when one cannot be read or atoms lack. With
@@ -561,6 +751,7 @@ impl Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::code::copies_itself;
     use crate::fold::fold;
 
     const RICH: Stock = [40; 4];
@@ -588,7 +779,7 @@ mod tests {
             for _ in 0..instructions {
                 self.cell.energy = MAX_ENERGY;
                 self.cell
-                    .step(0.0, 1.0, &self.dna, &self.fold, &mut self.rng);
+                    .step(0.0, 1.0, 0.0, &self.dna, &self.fold, &mut self.rng);
             }
             &mut self.cell
         }
@@ -597,7 +788,7 @@ mod tests {
             for _ in 0..(seconds * 60.0) as u32 {
                 self.cell.energy = MAX_ENERGY;
                 self.cell
-                    .step(1.0 / 60.0, 0.1, &self.dna, &self.fold, &mut self.rng);
+                    .step(1.0 / 60.0, 0.1, 0.0, &self.dna, &self.fold, &mut self.rng);
             }
             &mut self.cell
         }
@@ -687,6 +878,58 @@ mod tests {
     }
 
     #[test]
+    fn a_strand_told_to_copy_itself_whole_lets_the_cell_split() {
+        let mut bench = Bench::new("TTC CGT CAA TAG TGT TAA");
+        let before = bench.cell.atoms();
+        assert!(bench.cell.split(&mut bench.rng).is_none(), "nothing copied");
+        bench.run(10.0);
+        let daughter = bench.cell.daughter.as_ref().expect("no marker C ahead");
+        assert!(daughter.is_whole());
+        let (dna, _, child) = bench.cell.split(&mut bench.rng).expect("rich enough");
+        assert!(dna.instructions() >= 6);
+        assert_eq!(child.plates(), PLATES);
+        let mut after = bench.cell.atoms();
+        for (k, sum) in after.iter_mut().enumerate() {
+            *sum += child.atoms()[k] + dna.composition()[k] as u16;
+        }
+        assert_eq!(after, before);
+        assert!(bench.cell.daughter.is_none());
+    }
+
+    #[test]
+    fn a_messenger_with_no_marker_copies_itself() {
+        let mut bench = Bench::new(&"TAA ".repeat(6));
+        let code: Vec<Op> = [[Atom::T, Atom::T, Atom::C], [Atom::C, Atom::A, Atom::A]]
+            .into_iter()
+            .map(Op::read)
+            .collect();
+        assert!(bench.cell.receive(&code, Vec2::X));
+        let cell = bench.read(2);
+        assert_eq!(cell.messengers.len(), 2);
+        assert!(cell.messengers.iter().all(|m| m.code == code));
+        assert!(copies_itself(&code));
+    }
+
+    #[test]
+    fn a_grain_plugs_a_hole_and_a_messenger_gets_out_of_it() {
+        let mut bench = Bench::new(&"TAA ".repeat(6));
+        bench.cell.wall[0] = None;
+        let edge = Vec2::from_angle(plate_angle(0)) * INNER;
+        bench.cell.receive(&[Op::read([Atom::T; 3])], Vec2::ZERO);
+        bench.cell.messengers[0].at = edge;
+        let before = bench.cell.atoms();
+        bench.read(1);
+        assert_eq!(
+            (bench.cell.messengers.len(), bench.cell.leaving.len()),
+            (0, 1)
+        );
+        bench.cell.release(Atom::G, edge);
+        bench.read(1);
+        assert_eq!(bench.cell.wall[0], Some(Atom::G));
+        assert_eq!(bench.cell.atoms(), before);
+    }
+
+    #[test]
     fn a_chain_that_feels_and_pushes_needs_no_ribosome() {
         let mut bench = Bench::new(&"TAA ".repeat(6));
         bench.cell.chains[1] = Chain {
@@ -761,7 +1004,7 @@ mod tests {
         for _ in 0..50 {
             bench
                 .cell
-                .step(0.0, 1.0, &bench.dna, &bench.fold, &mut bench.rng);
+                .step(0.0, 1.0, 0.0, &bench.dna, &bench.fold, &mut bench.rng);
         }
         assert!(bench.cell.chains[3].atoms.is_empty());
         assert_eq!(bench.cell.ribosomes[0].head, 0);

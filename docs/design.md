@@ -11,10 +11,13 @@
 
 ## Atoms
 
-Four kinds, A C G T, counted once when a lab opens: none is ever made or lost
-(`World::atoms`, checked by a test). Strands, chains, grains, messengers and stocks are made of
-them, and a life form that ends gives them all back to the water. So nothing has to say how many
-life forms there can be: they take each other's atoms. `max_population` only guards the machine.
+Four kinds, A C G T. Strands, membranes, chains, grains, messengers and stocks are made of them, and
+a life form that ends gives them all back to the water. So nothing has to say how many life forms
+there can be: they take each other's atoms. `max_population` only guards the machine.
+
+Two things change their number, both counted (`Totals`, checked by a test): rays destroy some of the
+loose atoms they cross, and new ones come up, charged, from the warm spots (`springs` each second)
+as long as the lab holds fewer than `max_atoms`.
 
 What is written by hand is the physics: what each atom does in a chain, how things touch, wear and
 drift, and what each triplet means. The aim is to write as little as possible of what life forms do.
@@ -29,7 +32,7 @@ is, the third on what:
 | A counts | charge = grains *x* nearby | add *n* | subtract *n* | divide by *n* |
 | C makes | attach atom *x* to the chain aimed at | release grains *x*: one, plus the charge | aim side *x* | tune to grain *x* |
 | G compares | if charge ≥ *n* | if charge < *n* | if a grain *x* is near | if none is |
-| T leads the thread | marker *x* | jump to marker *x* | wait for a grain *x* | copy up to marker *x* |
+| T leads the thread | marker *x* | jump to marker *x* | wait for a grain *x* | copy up to marker *x*, or the whole line if there is none ahead |
 
 | Third atom | Number | Grain, and what a chain tuned to it feels | Atom in a chain | Side |
 |---|---|---|---|---|
@@ -55,11 +58,33 @@ survive an insertion.
 - **Messengers** are copies of a few instructions (`copy up to marker`). They drift until the free
   ribosome reads them, four times at most, then go back to the stock.
 
+- **The membrane** is a ring of 24 plates, one atom each. Wear and rays break some off, wherever a
+  ray crosses. A grain that drifts to a hole plugs it, whatever its kind: a code that releases none
+  lets its membrane go. Under 10 plates, nothing holds.
+
 An excited chain pushes, one unit per A. On a side it pushes its side forward, so the body turns
 away; at the back it pushes ahead; at the front it pushes backwards (`LifeForm::swim`).
 
 `ancestors.rs` holds the four strands written by hand. A new lab opens with half of them, half of
 strands drawn at random.
+
+## Copies
+
+One instruction, `copy up to marker x`, makes them all. What it gives depends on what is copied, and
+on where the copy goes:
+
+- **a few instructions** make a messenger, read by the second ribosome;
+- **the whole strand**, when there is no marker *x* ahead, is a daughter strand: it takes its atoms
+  from the stock, three per second, each with a chance of error, more in warm water. Once it is whole
+  and the stock holds a second membrane, the cell splits in two (`Cell::split`), and shares its stock,
+  its energy and its messengers;
+- **a messenger that copies itself whole** multiplies in the cell, up to the room there is, and uses
+  its atoms: a virus. Nothing in the code knows that word.
+
+A messenger gets out through a hole of the membrane, or where a chain with A and T beats close to it.
+The strand of the dead breaks into pieces of 3 to 6 instructions (`shatter`). A piece in the water gets
+into a cell through a hole, or by a grip, and is then a messenger like any other. Left alone for 45 s,
+it comes apart.
 
 ## Energy
 
@@ -80,9 +105,9 @@ much slower, everyone starves.
 
 ## Wear
 
-The membrane wears by itself, and takes atoms from the stock to mend. A life form that no longer
-eats runs out, and crumbles. Nothing dies of old age. Ends fall off chains with time, so a code must
-come back to what it built. Under half its membrane, a cell leaks grains.
+The membrane wears by itself, and only grains mend it, along with a rare atom of the stock that
+happens there. A life form that no longer eats runs out, and crumbles. Nothing dies of old age. Ends fall off chains with time, so a code must
+come back to what it built.
 
 A body takes in the loose atoms it touches, up to the room it has; a chain with T reaches further.
 
@@ -115,7 +140,7 @@ out, and strands copied there get more errors. The sun rises and sets (`day`), a
 ## Fusion
 
 Two grown, rested life forms that touch make a child if both stocks together hold the atoms of its
-strand (`World::touch`, `dna::fuse`):
+strand and of its membrane (`World::touch`, `dna::fuse`). Splitting copies a code, fusion mixes two:
 
 1. each parent's strand is copied, each atom miscopied with probability `copy_error`, and holes
    filled at random;

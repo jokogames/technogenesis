@@ -240,7 +240,7 @@ fn spawn_settings(commands: &mut Commands, fonts: &Fonts) {
                 left: px(10),
                 width: px(330),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(1),
+                row_gap: px(0),
                 ..default()
             }),
         ))
@@ -291,6 +291,7 @@ fn spawn_settings(commands: &mut Commands, fonts: &Fonts) {
             .id();
         let row = commands
             .spawn(Node {
+                height: px(25),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: px(4),
@@ -495,6 +496,7 @@ fn stats(lab: &Lab) -> String {
     let mean = decimal(census.mean_generation, 1);
     let diversity = decimal(census.diversity, 2);
     let length = census.mean_length.round();
+    let (divisions, pieces, viruses) = (totals.divisions, census.pieces, census.viruses);
     let (population, max, births, ruptures, crumbled, mutations) = (
         census.population,
         census.max_generation,
@@ -505,11 +507,11 @@ fn stats(lab: &Lab) -> String {
     );
     if lang::french() {
         format!(
-            "{time} · {population} formes · génération moyenne {mean} (max {max}) · {births} naissances · {ruptures} ruptures · {crumbled} désagrégées · {mutations} mutations · codes de {length} instructions, diversité {diversity}"
+            "{time} · {population} formes · génération moyenne {mean} (max {max}) · {births} naissances dont {divisions} divisions · {ruptures} ruptures · {crumbled} désagrégées · {mutations} mutations · codes de {length} instructions, diversité {diversity} · {pieces} bouts de code dans l'eau, {viruses} virus"
         )
     } else {
         format!(
-            "{time} · {population} forms · mean generation {mean} (max {max}) · {births} births · {ruptures} ruptures · {crumbled} crumbled · {mutations} mutations · codes of {length} instructions, diversity {diversity}"
+            "{time} · {population} forms · mean generation {mean} (max {max}) · {births} births, {divisions} by splitting · {ruptures} ruptures · {crumbled} crumbled · {mutations} mutations · codes of {length} instructions, diversity {diversity} · {pieces} pieces of code in the water, {viruses} viruses"
         )
     }
 }
@@ -556,6 +558,8 @@ fn inside(life: &LifeForm) -> String {
 fn info(life: &LifeForm) -> String {
     let french = lang::french();
     let origin = match (life.parents, french) {
+        (Some((a, b)), true) if a == b => format!("née de la division de n° {a}"),
+        (Some((a, b)), false) if a == b => format!("born of no. {a} splitting"),
         (Some((a, b)), true) => format!("née de n° {a} et n° {b}"),
         (Some((a, b)), false) => format!("born of no. {a} and no. {b}"),
         (None, _) => t("from the original lab", "du labo d'origine").to_string(),
@@ -567,8 +571,8 @@ fn info(life: &LifeForm) -> String {
             "membrane rompue, se dissout",
         ),
         Some(_) => t(
-            "out of atoms, coming apart",
-            "à court d'atomes, se désagrège",
+            "too many holes, coming apart",
+            "membrane trop trouée, se désagrège",
         ),
     };
     let (generation, age, membrane, mutations) = (
@@ -580,7 +584,14 @@ fn info(life: &LifeForm) -> String {
     let plural = |n: usize| if n > 1 { "s" } else { "" };
     let (length, holes) = (life.dna.instructions(), life.dna.holes());
     let (mutated, holed) = (plural(mutations as usize), plural(holes));
-    let inside = inside(life);
+    let mut inside = inside(life);
+    if let Some(daughter) = &life.cell.daughter {
+        let share = (daughter.share() * 100.0).round();
+        inside += &format!(
+            "\n{} {share} %",
+            t("Copying its strand:", "Copie de son brin :")
+        );
+    }
     if french {
         format!(
             "Génération {generation}, {origin}\nÂge {age} · membrane {membrane} %\n{length} instructions · {mutations} mutation{mutated} · {holes} trou{holed}\n{inside}\n{state}"

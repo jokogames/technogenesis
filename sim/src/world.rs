@@ -1,18 +1,21 @@
 //! The lab: water where life forms drift, eat, touch, make children and get struck by rays.
 //!
 //! It advances in fixed steps, so the same seed and the same settings always grow the same lab
-//! whatever the speed it is watched at. Its atoms are counted once, when it opens: everything
-//! that grows after takes them from something else.
+//! whatever the speed it is watched at. Everything that grows takes its atoms from something else:
+//! only rays destroy some, and only the warm spots bring new ones, up to a limit.
 
 use crate::ancestors::ancestor;
-use crate::cell::{SIDES, Stock};
+use crate::basin::Basin;
+use crate::cell::{PLATES, SIDES, Stock, plate_angle, plate_at};
+use crate::code::{ATOMS_PER_INSTRUCTION, Op, copies_itself};
 use crate::dna::{Atom, Dna, FusionNotes, fuse};
 use crate::life::{DISSOLVE_TIME, Dying, Fate, LifeForm, LifeId};
 use crate::params::Params;
 use crate::rays::Ray;
 use crate::rng::Rng;
-use crate::water::Water;
+use crate::water::{Piece, Water};
 use glam::Vec2;
+use std::f32::consts::PI;
 
 /// Seconds of lab time in one step.
 pub const STEP: f32 = 1.0 / 60.0;
@@ -51,19 +54,19 @@ const FIRST_STOCK: u16 = 14;
 const WARM_POWER: f32 = 0.05;
 const SUN_POWER: f32 = 0.006;
 const RAY_POWER: f32 = 0.5;
+/// Share of a ray's strength that wears a membrane: its plates break one by one.
+const RAY_WEAR: f32 = 0.45;
+/// Loose atoms a ray of strength 100 destroys each second, for each one it crosses.
+const RAY_RUIN: f32 = 0.6;
+/// Instructions in the pieces a strand breaks into at death, at least and at most.
+const SHARDS: (usize, usize) = (3, 6);
 /// Membrane that gives way each second without energy, and how much faster chains fall apart.
 const UNBOUND: f32 = 5.0;
 const UNBOUND_CHAINS: f32 = 12.0;
-/// What an atom put in the membrane costs.
-const COST_MEND: f32 = 0.8;
 /// Copy errors in the warmest water, relative to cold water.
 const WARM_ERRORS: f32 = 3.0;
 /// Membrane worn away each second by itself.
-const DECAY: f32 = 1.0;
-/// Membrane one atom mends; the atom is then used up, and goes to the water.
-const MEND: f32 = 5.0;
-/// Atoms a membrane can take each second to mend itself.
-const MEND_RATE: f32 = 1.5;
+const DECAY: f32 = 0.3;
 /// Holes of the strand filled from the stock, each second.
 const FILL_RATE: f32 = 0.25;
 /// Atoms that fall off the end of a chain by themselves, each second.
@@ -117,7 +120,14 @@ pub enum Event {
 /// Everything that happened since the lab began.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
+    /// Children of two, and of one that split.
     pub births: u64,
+    pub divisions: u64,
+    /// Pieces of code that got into a cell.
+    pub taken_in: u64,
+    /// Atoms the rays destroyed, and new ones.
+    pub destroyed: u64,
+    pub welled_up: u64,
     pub mutations: u64,
     pub torn: u64,
     pub filled: u64,
@@ -152,6 +162,10 @@ pub struct Census {
     pub mean_speed: f32,
     /// Messengers in all the cells.
     pub messengers: usize,
+    /// Pieces of code in the water.
+    pub pieces: usize,
+    /// Pieces of code that copy themselves whole, in the cells and in the water.
+    pub viruses: usize,
     pub loose: usize,
 }
 
@@ -217,7 +231,9 @@ impl World {
             let mut life = LifeForm::grown(0, dna, [FIRST_STOCK; 4], position, turn);
             life.rest = self.rng.range(0.0, life.traits.fusion_rest);
             // Not all as fresh, so that they do not all end at once.
-            life.integrity *= self.rng.range(0.6, 1.0);
+            for _ in 0..self.rng.below(8) {
+                life.cell.wall[self.rng.below(PLATES)] = None;
+            }
             self.insert(life);
         }
         for k in 0..self.params.atoms as usize {
@@ -265,7 +281,7 @@ impl World {
         self.totals
     }
 
-    /// Every atom of the lab, of each kind: only opening a lab changes it.
+    /// Every atom of the lab, of each kind.
     pub fn atoms(&self) -> [usize; 4] {
         let mut all = self.water.atoms();
         for life in self.lives.iter().filter(|l| l.is_alive()) {
@@ -346,7 +362,11 @@ impl World {
         if self.steps.is_multiple_of(FEEL_EVERY) {
             self.feed();
             self.shine();
+            self.divide();
             self.water.count(basin.half);
+        }
+        if self.steps.is_multiple_of(60) {
+            self.well_up(&basin);
         }
     }
 
@@ -410,7 +430,13 @@ impl World {
 
             let warmth = water.warmth(life.position) * params.warmth;
             let reading = life.traits.reading * (0.7 + warmth) * dt;
-            life.cell.step(dt, reading, &life.dna, &life.fold, rng);
+            let errors = params.copy_error * (1.0 + (WARM_ERRORS - 1.0) * warmth);
+            life.cell
+                .step(dt, reading, errors, &life.dna, &life.fold, rng);
+            for messenger in std::mem::take(&mut life.cell.leaving) {
+                let out = messenger.at.normalize_or(Vec2::X) * 1.3;
+                water.shed(messenger.code, life.place(out), rng);
+            }
 
             life.turning += rng.signed() * JOSTLE * dt.sqrt() * 1.5;
             life.velocity += Vec2::new(rng.signed(), rng.signed()) * SHOVE * dt.sqrt();
@@ -451,8 +477,9 @@ impl World {
                 params,
                 dt,
                 time,
+                water,
                 rng,
-                |life, site, atom, rng| {
+                |life, site, atom, water, rng| {
                     let position = life.atom_position(site, time);
                     let id = life.id;
                     match atom {
@@ -470,8 +497,7 @@ impl World {
             );
             break_chains(life, rays, dt, water, rng);
 
-            if life.integrity <= 0.0 {
-                life.integrity = 0.0;
+            if life.is_open() {
                 let fate = life.fate();
                 let (id, position) = (life.id, life.position);
                 match fate {
@@ -485,11 +511,7 @@ impl World {
                     }
                 }
                 // Everything goes back to the water; only the stock still holds energy.
-                for (i, site) in life.dna.sites().iter().enumerate() {
-                    if let Some(atom) = *site {
-                        water.release(atom, false, life.atom_position(i, time), rng);
-                    }
-                }
+                shatter(life, time, water, rng);
                 let mut charged = life.cell.charged;
                 for (atom, n) in Atom::ALL.into_iter().zip(life.cell.atoms()) {
                     for _ in 0..n {
@@ -516,6 +538,72 @@ impl World {
             |place, warmth| (warm * warmth + sun + RAY_POWER * light(rays, place)) * seconds,
             rng,
         );
+        let dt = STEP * FEEL_EVERY as f32;
+        self.totals.destroyed += water.destroy(
+            |place| {
+                let crossed = rays.iter().filter(|ray| ray.touches(place, 0.0));
+                crossed
+                    .map(|ray| RAY_RUIN * ray.strength / 100.0 * ray.intensity() * dt)
+                    .sum()
+            },
+            rng,
+        );
+    }
+
+    /// A second's worth of new atoms from the warm spots, if the lab has room for them.
+    fn well_up(&mut self, basin: &Basin) {
+        let all: usize = self.atoms().iter().sum();
+        let springs = self.params.springs;
+        let new = springs as usize + usize::from(self.rng.chance(springs.fract()));
+        let room = (self.params.max_atoms as usize).saturating_sub(all);
+        for _ in 0..new.min(room) {
+            self.water.well_up(basin, &mut self.rng);
+            self.totals.welled_up += 1;
+        }
+    }
+
+    /// Cells whose daughter strand is whole split in two, if they have the atoms for it.
+    fn divide(&mut self) {
+        let mut alive = self.lives.iter().filter(|l| l.is_alive()).count();
+        let mut children = Vec::new();
+        for life in &mut self.lives {
+            if alive >= self.params.max_population as usize {
+                break;
+            }
+            if !life.is_alive() || !life.is_grown() {
+                continue;
+            }
+            let Some((dna, notes, cell)) = life.cell.split(&mut self.rng) else {
+                continue;
+            };
+            let behind = -Vec2::from_angle(life.rotation);
+            let position = life.position + behind * life.radius() * 0.8;
+            let turn = life.rotation + PI;
+            let mut child = LifeForm::new(0, dna, [0; 4], position, turn);
+            child.cell = cell;
+            child.velocity = life.velocity + behind * 12.0;
+            child.generation = life.generation + 1;
+            child.parents = Some((life.id, life.id));
+            children.push((child, notes));
+            alive += 1;
+        }
+        self.totals.divisions += children.len() as u64;
+        self.bear(children);
+    }
+
+    fn bear(&mut self, children: Vec<(LifeForm, FusionNotes)>) {
+        for (child, notes) in children {
+            let position = child.position;
+            let parents = child.parents.unwrap_or_default();
+            let id = self.insert(child);
+            self.totals.births += 1;
+            self.events.push(Event::Born {
+                id,
+                position,
+                parents,
+                notes,
+            });
+        }
     }
 
     /// Loose atoms that touch a body, or come within a grip, go into its stock if there is room.
@@ -523,7 +611,12 @@ impl World {
     fn feed(&mut self) {
         let half = self.half();
         let Self {
-            water, lives, grid, ..
+            water,
+            lives,
+            grid,
+            rng,
+            totals,
+            ..
         } = self;
         let cells = (grid.len() as f32).sqrt().round() as usize;
         let along = |v: f32| (((v + half) / CELL) as usize).min(cells - 1);
@@ -552,6 +645,30 @@ impl World {
             }
             false
         });
+        // A piece of code gets in through a hole, or where a chain grips it.
+        let enters = |piece: &Piece| {
+            let (x, y) = (along(piece.position.x), along(piece.position.y));
+            for cy in y.saturating_sub(1)..=(y + 1).min(cells - 1) {
+                for cx in x.saturating_sub(1)..=(x + 1).min(cells - 1) {
+                    for &i in &grid[cy * cells + cx] {
+                        let life = &mut lives[i];
+                        if !reaches(life, piece.position) {
+                            continue;
+                        }
+                        let away = piece.position - life.position;
+                        let local = Vec2::from_angle(-life.rotation).rotate(away) / life.radius();
+                        let gripped = local.length() > 1.0;
+                        let hole = life.cell.wall[plate_at(local)].is_none();
+                        if (gripped || hole) && life.cell.receive(&piece.code, local) {
+                            totals.taken_in += 1;
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
+        };
+        water.offer_pieces(enters, rng);
     }
 
     /// Life forms that touch push each other apart, and when both are ready and have the atoms
@@ -577,9 +694,10 @@ impl World {
                 let warmth = self.water.warmth(a.position) * self.params.warmth;
                 let errors = self.params.copy_error * (1.0 + (WARM_ERRORS - 1.0) * warmth);
                 let (dna, notes) = fuse(&a.dna, &b.dna, errors, &mut self.rng);
-                if let Some((stock, charged, energy)) = endow(a, b, &dna) {
+                if let Some((stock, wall, charged, energy)) = endow(a, b, &dna, &mut self.rng) {
                     let middle = (a.position + b.position) * 0.5;
                     let mut child = LifeForm::new(0, dna, stock, middle, self.rng.angle());
+                    child.cell.wall = wall;
                     child.cell.charged = charged;
                     child.cell.energy = energy;
                     child.generation = a.generation.max(b.generation) + 1;
@@ -597,18 +715,7 @@ impl World {
             a.velocity -= normal * closing;
             b.velocity += normal * closing;
         }
-        for (child, notes) in births {
-            let position = child.position;
-            let parents = child.parents.unwrap_or_default();
-            let id = self.insert(child);
-            self.totals.births += 1;
-            self.events.push(Event::Born {
-                id,
-                position,
-                parents,
-                notes,
-            });
-        }
+        self.bear(births);
     }
 
     /// Pairs of living life forms close enough to maybe touch, each pair once.
@@ -705,6 +812,13 @@ impl World {
                 / n,
             mean_speed: alive.iter().map(|l| l.velocity.length()).sum::<f32>() / n,
             messengers: alive.iter().map(|l| l.cell.messengers.len()).sum(),
+            pieces: self.water.pieces().len(),
+            viruses: {
+                let inside = alive.iter().flat_map(|l| &l.cell.messengers);
+                let outside = self.water.pieces().iter().map(|p| &p.code);
+                let all = inside.map(|m| &m.code).chain(outside);
+                all.filter(|code| copies_itself(code)).count()
+            },
             loose: self.water.loose().len(),
         }
     }
@@ -733,28 +847,46 @@ fn reaches(life: &LifeForm, point: Vec2) -> bool {
     })
 }
 
-/// Takes the child's strand from what both parents have in stock, and a share of the rest to
-/// start with, along with how many are charged and some energy; `None`, and nothing taken, when
-/// they lack atoms.
-fn endow(a: &mut LifeForm, b: &mut LifeForm, dna: &Dna) -> Option<(Stock, u16, f32)> {
+/// Takes the child's strand and membrane from what both parents have in stock, and a share of the
+/// rest to start with; returns that share, the membrane, how many of its atoms are charged and
+/// some energy; `None`, and nothing taken, when they lack atoms.
+fn endow(
+    a: &mut LifeForm,
+    b: &mut LifeForm,
+    dna: &Dna,
+    rng: &mut Rng,
+) -> Option<(Stock, [Option<Atom>; PLATES], u16, f32)> {
     let need = dna.composition().map(|n| n as u16);
     let before = a.cell.stock.iter().chain(&b.cell.stock).sum::<u16>();
     let charged = a.cell.charged + b.cell.charged;
     let (from_a, from_b) = (&mut a.cell.stock, &mut b.cell.stock);
-    if (0..4).any(|k| from_a[k] + from_b[k] < need[k]) {
+    let enough = before >= need.iter().sum::<u16>() + PLATES as u16;
+    if !enough || (0..4).any(|k| from_a[k] + from_b[k] < need[k]) {
         return None;
     }
-    let mut stock = [0; 4];
     for k in 0..4 {
         // Each pays half, or what it has.
         let half = (need[k] / 2).min(from_a[k]);
         let paid_by_b = (need[k] - half).min(from_b[k]);
         from_b[k] -= paid_by_b;
         from_a[k] -= need[k] - paid_by_b;
-        for parent in [&mut *from_a, &mut *from_b] {
-            let share = parent[k] / DOWRY;
-            parent[k] -= share;
-            stock[k] += share;
+    }
+    let mut wall = [None; PLATES];
+    for (k, plate) in wall.iter_mut().enumerate() {
+        let (first, second) = if k % 2 == 0 {
+            (&mut *a, &mut *b)
+        } else {
+            (&mut *b, &mut *a)
+        };
+        let atom = first.cell.take_any(None, rng);
+        *plate = atom.or_else(|| second.cell.take_any(None, rng));
+    }
+    let mut stock = [0; 4];
+    for parent in [&mut *a, &mut *b] {
+        for (given, have) in stock.iter_mut().zip(&mut parent.cell.stock) {
+            let share = *have / DOWRY;
+            *have -= share;
+            *given += share;
         }
     }
     // Charged atoms are shared like the others.
@@ -768,11 +900,71 @@ fn endow(a: &mut LifeForm, b: &mut LifeForm, dna: &Dna) -> Option<(Stock, u16, f
         parent.cell.spend(given);
         energy += given;
     }
-    Some((stock, of(&stock), energy))
+    Some((stock, wall, of(&stock), energy))
 }
 
-/// What time does: the membrane wears and takes atoms to mend itself, chains lose their ends, a
-/// membrane worn thin lets grains out.
+/// Harm to the membrane, that breaks plates off, anywhere or where a ray crosses it. Their atoms go
+/// to the water.
+fn crack(life: &mut LifeForm, harm: f32, ray: Option<&Ray>, water: &mut Water, rng: &mut Rng) {
+    life.strain += harm * PLATES as f32 / life.traits.membrane;
+    while life.strain >= 1.0 {
+        life.strain -= 1.0;
+        let place = |plate: usize| life.place(Vec2::from_angle(plate_angle(plate)));
+        let crossed = |plate: usize| ray.is_none_or(|ray| ray.touches(place(plate), 0.0));
+        let left: Vec<usize> = (0..PLATES)
+            .filter(|&plate| life.cell.wall[plate].is_some() && crossed(plate))
+            .collect();
+        if left.is_empty() {
+            life.strain = 0.0;
+            return;
+        }
+        let plate = left[rng.below(left.len())];
+        let at = place(plate);
+        if let Some(atom) = life.cell.wall[plate].take() {
+            water.release(atom, false, at, rng);
+        }
+    }
+}
+
+/// The strand of the dead, and the daughter strand it was making: the first breaks into pieces that
+/// can still be read, except around its holes; the second comes apart.
+fn shatter(life: &mut LifeForm, time: f32, water: &mut Water, rng: &mut Rng) {
+    let mut run: Vec<Op> = Vec::new();
+    let mut wanted = SHARDS.0;
+    let mut place = life.position;
+    for at in 0..life.dna.instructions() {
+        let first = at * ATOMS_PER_INSTRUCTION;
+        match life.dna.read(at) {
+            Some(op) => run.push(op),
+            None => {
+                for (k, site) in life.dna.triplet(at).iter().enumerate() {
+                    if let Some(atom) = *site {
+                        water.release(atom, false, life.atom_position(first + k, time), rng);
+                    }
+                }
+            }
+        }
+        if life.dna.read(at).is_none() || run.len() >= wanted {
+            settle(&mut run, place, water, rng);
+            wanted = SHARDS.0 + rng.below(SHARDS.1 - SHARDS.0 + 1);
+        }
+        place = life.atom_position(first, time);
+    }
+    settle(&mut run, place, water, rng);
+}
+
+/// Lets a run of instructions go, whole if it is long enough to be a piece.
+fn settle(run: &mut Vec<Op>, place: Vec2, water: &mut Water, rng: &mut Rng) {
+    if run.len() >= SHARDS.0 {
+        water.shed(std::mem::take(run), place, rng);
+    } else {
+        for atom in run.drain(..).flat_map(Op::atoms) {
+            water.release(atom, false, place, rng);
+        }
+    }
+}
+
+/// What time does: the membrane and the chains lose atoms, and energy is burnt.
 fn wear(life: &mut LifeForm, pace: f32, dt: f32, water: &mut Water, rng: &mut Rng) {
     if let Some(atom) = life.cell.burn(dt, rng) {
         let out = Vec2::from_angle(rng.angle()) * 1.2;
@@ -780,32 +972,14 @@ fn wear(life: &mut LifeForm, pace: f32, dt: f32, water: &mut Water, rng: &mut Rn
     }
     // Bonds cost energy: without any, everything lets go, but one charged atom can still save it.
     let spent = life.cell.is_spent();
-    life.integrity -= DECAY * pace * dt + if spent { UNBOUND * dt } else { 0.0 };
-    if !spent && life.integrity < life.traits.membrane - MEND {
-        life.mending += MEND_RATE * dt;
-        if life.mending >= 1.0 {
-            life.mending -= 1.0;
-            if let Some(atom) = life.cell.take_any(None, rng) {
-                life.integrity += MEND;
-                life.cell.spend(COST_MEND);
-                let out = Vec2::from_angle(rng.angle()) * 1.2;
-                water.release(atom, false, life.place(out), rng);
-            }
-        }
-    }
+    let harm = DECAY * pace * dt + if spent { UNBOUND * dt } else { 0.0 };
+    crack(life, harm, None, water, rng);
     let loose = if spent { UNBOUND_CHAINS } else { 1.0 };
     for side in 0..SIDES {
         let length = life.cell.chains[side].atoms.len() as f32;
         if length > 0.0 && rng.chance(CHAIN_WEAR * length * pace * loose * dt) {
             drop_end(life, side, water, rng);
         }
-    }
-    let thin = 0.5 - life.health();
-    if thin > 0.0 && !life.cell.grains.is_empty() && rng.chance(thin * 4.0 * dt) {
-        let at = rng.below(life.cell.grains.len());
-        let grain = life.cell.grains.swap_remove(at);
-        let out = grain.at.normalize_or(Vec2::X) * 1.2;
-        water.release(grain.atom, false, life.place(out), rng);
     }
 }
 
@@ -848,15 +1022,16 @@ fn harm(
     params: &Params,
     dt: f32,
     time: f32,
+    water: &mut Water,
     rng: &mut Rng,
-    mut tell: impl FnMut(&LifeForm, usize, Option<Atom>, &mut Rng),
+    mut tell: impl FnMut(&LifeForm, usize, Option<Atom>, &mut Water, &mut Rng),
 ) {
     let exposure = 1.0 - life.traits.stability;
     if rng.chance(WARM_TEARS * warmth * exposure * dt) {
         let site = rng.below(life.fold.len());
         if let Some(atom) = life.dna.tear(site) {
             life.express();
-            tell(life, site, Some(atom), rng);
+            tell(life, site, Some(atom), water, rng);
         }
     }
     let radius = life.radius();
@@ -865,7 +1040,13 @@ fn harm(
         if intensity <= 0.0 || !ray.touches(life.position, radius) {
             continue;
         }
-        life.integrity -= ray.strength * intensity * dt;
+        crack(
+            life,
+            RAY_WEAR * ray.strength * intensity * dt,
+            Some(ray),
+            water,
+            rng,
+        );
         life.since_ray = 0.0;
         let chance =
             params.ray_mutagen * ray.strength / 100.0 * intensity * exposure * RAY_SHARE * dt;
@@ -876,12 +1057,12 @@ fn harm(
             if rng.chance(TEAR_CHANCE) {
                 if let Some(atom) = life.dna.tear(site) {
                     life.express();
-                    tell(life, site, Some(atom), rng);
+                    tell(life, site, Some(atom), water, rng);
                 }
             } else if swap(life, site, rng) {
                 life.mutations += 1;
                 life.express();
-                tell(life, site, None, rng);
+                tell(life, site, None, water, rng);
             }
         }
     }
@@ -921,6 +1102,7 @@ mod tests {
 
     fn quiet() -> Params {
         Params {
+            springs: 0.0,
             initial_population: 0,
             atoms: 0,
             ray_rate: 0.0,
@@ -977,20 +1159,81 @@ mod tests {
     #[test]
     fn no_atom_is_ever_made_or_lost() {
         let mut world = World::new(Params {
-            ray_rate: 1.0,
-            ray_strength: 90.0,
+            ray_rate: 0.5,
+            ray_strength: 60.0,
             warmth: 3.0,
-            wear: 3.0,
+            wear: 2.0,
+            springs: 0.0,
             ..Params::default()
         });
-        let before = world.atoms();
+        let before = world.atoms().iter().sum::<usize>();
         world.run_for(60.0);
         let totals = world.totals();
         assert!(
             totals.births > 0 && totals.ruptures > 0 && totals.torn > 0,
             "{totals:?}"
         );
+        let left = world.atoms().iter().sum::<usize>();
+        assert!(totals.destroyed > 0);
+        assert_eq!(left + totals.destroyed as usize, before);
+    }
+
+    #[test]
+    fn new_atoms_come_up_to_a_limit() {
+        let mut world = World::new(Params {
+            springs: 20.0,
+            max_atoms: 150,
+            ..quiet()
+        });
+        world.run_for(3.0);
+        assert_eq!(world.atoms().iter().sum::<usize>(), 60);
+        world.run_for(20.0);
+        assert_eq!(world.atoms().iter().sum::<usize>(), 150);
+        assert_eq!(world.totals().welled_up, 150);
+    }
+
+    #[test]
+    fn a_cell_that_copies_itself_splits() {
+        let mut world = World::new(quiet());
+        let dna = Dna::parse("TTC CGT CAG CCA TAA TAA").expect("a strand");
+        let id = world.insert(LifeForm::grown(0, dna, [40; 4], Vec2::ZERO, 0.0));
+        let before = world.atoms();
+        world.run_for(12.0);
+        assert!(world.totals().divisions > 0);
+        let child = &world.lives()[1];
+        assert_eq!(child.parents, Some((id, id)));
+        assert_eq!(child.generation, 1);
         assert_eq!(world.atoms(), before);
+    }
+
+    #[test]
+    fn the_dead_leave_pieces_of_code_that_get_in_through_a_hole() {
+        let taken = |hole: bool| {
+            let mut world = World::new(Params {
+                warmth: 0.0,
+                ..quiet()
+            });
+            let mut life = grown_life(4, Vec2::ZERO);
+            life.dna = Dna::parse(&"TAA ".repeat(12)).expect("a strand");
+            life.express();
+            if hole {
+                life.cell.wall[..12].fill(None);
+            }
+            world.insert(life);
+            let mut dead = grown_life(5, Vec2::new(300.0, 0.0));
+            shatter(&mut dead, 0.0, &mut world.water, &mut Rng::new(1));
+            assert!(world.water.pieces().len() >= 2);
+            for k in 0..12 {
+                let place = Vec2::from_angle(plate_angle(k)) * 5.0;
+                world
+                    .water
+                    .shed(vec![Op::read([Atom::T; 3])], place, &mut Rng::new(k as u64));
+            }
+            world.run_for(6.0);
+            world.totals().taken_in
+        };
+        assert_eq!(taken(false), 0);
+        assert!(taken(true) > 0);
     }
 
     #[test]
@@ -1077,7 +1320,7 @@ mod tests {
             life.cell = Cell::new([20; 4]);
             (life.cell.charged, life.cell.energy) = (charged, 0.0);
             life.cell.chains[0].atoms = vec![Atom::G; 4];
-            life.integrity = 60.0;
+            life.cell.wall[..6].fill(None);
             world.insert(life);
             world.run_for(20.0);
             world.totals().crumbled
