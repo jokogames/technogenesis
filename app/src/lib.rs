@@ -10,6 +10,8 @@
 
 mod lab;
 pub mod lang;
+#[cfg(not(target_arch = "wasm32"))]
+mod pace;
 #[cfg(feature = "shots")]
 mod shots;
 mod ui;
@@ -51,6 +53,8 @@ pub fn run() {
         ))
         .add_systems(Startup, setup_camera)
         .add_systems(First, cap_density);
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(pace::PacePlugin);
     #[cfg(feature = "shots")]
     app.add_plugins(shots::ShotsPlugin);
     app.run();
